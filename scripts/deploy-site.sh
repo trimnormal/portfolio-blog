@@ -21,9 +21,13 @@ fi
 aws s3 sync dist/_astro "s3://$SITE_BUCKET/_astro" \
   --cache-control "public, max-age=31536000, immutable" --delete --only-show-errors
 
+# Private app pages: always revalidate, so every load goes through the edge session check.
+aws s3 sync dist/app "s3://$SITE_BUCKET/app" \
+  --cache-control "private, no-cache" --delete --only-show-errors
+
 # Everything else (HTML, feeds, search index, images): short browser cache, invalidated on deploy.
 aws s3 sync dist "s3://$SITE_BUCKET" \
-  --exclude "_astro/*" \
+  --exclude "_astro/*" --exclude "app/*" \
   --cache-control "public, max-age=300" --delete --only-show-errors
 
 aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" \

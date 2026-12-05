@@ -1,0 +1,18 @@
+---
+import App from '../../layouts/App.astro';
+---
+<App title="Family apps">
+  <h1>Family apps</h1>
+  <p>Private tools for the household. Only family accounts can get past the front door.</p>
+
+  <ul>
+    <li><a href="/app/kitchen/"><strong>Kitchen inventory</strong></a>: what's in the pantry, fridge and freezer, and what's about to expire.</li>
+  </ul>
+
+  <h2>Signing in</h2>
+  <p>
+    Use a <strong>passkey</strong> (Face ID, Touch ID, Windows Hello or a security key). If a device doesn't
+    have one yet, sign in with an emailed code and then use
+    <a href="/api/auth/passkey?return_to=/app/">add a passkey</a> on that device.
+  </p>
+</App>
