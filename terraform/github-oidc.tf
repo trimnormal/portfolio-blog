@@ -1,4 +1,8 @@
 # GitHub Actions deploys with short-lived OIDC credentials: no access keys stored anywhere.
+locals {
+  github_owner = split("/", var.github_repo)[0]
+  github_name  = split("/", var.github_repo)[1]
+}
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
@@ -16,11 +20,12 @@ data "aws_iam_policy_document" "github_trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Only workflows running on main can deploy.
+    # Only workflows on main of this exact repo can deploy. GitHub's subject includes the
+    # immutable owner/repo IDs, so a deleted-and-recreated (or squatted) repo name doesn't match.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values   = ["repo:${local.github_owner}@${var.github_owner_id}/${local.github_name}@${var.github_repo_id}:ref:refs/heads/main"]
     }
   }
 }
