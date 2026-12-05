@@ -17,6 +17,15 @@ if [[ "${SKIP_BUILD:-}" != "1" ]]; then
   npm run build
 fi
 
+# Safety net: `s3 sync --delete` mirrors dist/ exactly, so an incomplete build would delete
+# live pages. Refuse to deploy unless the key outputs exist.
+for f in index.html 404.html blog/index.html rss.xml app/index.html pagefind/pagefind.js; do
+  if [[ ! -s "dist/$f" ]]; then
+    echo "Refusing to deploy: dist/$f is missing (did the build fail?)" >&2
+    exit 1
+  fi
+done
+
 # Fingerprinted assets: cache for a year.
 aws s3 sync dist/_astro "s3://$SITE_BUCKET/_astro" \
   --cache-control "public, max-age=31536000, immutable" --delete --only-show-errors
