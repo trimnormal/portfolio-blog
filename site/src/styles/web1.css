@@ -150,3 +150,14 @@ table.inventory .actions button { padding: 0 0.4rem; margin-left: 0.15rem; }
 .expired { color: #c00; font-weight: bold; }
 .soon { background: var(--mark); }
 @media (prefers-color-scheme: dark) { .expired { color: #ff6b6b; } }
+
+/* About: preferred stack */
+table.stack th { text-align: left; white-space: nowrap; background: var(--code-bg); font-weight: bold; }
+
+/* Resume */
+.resume h3 { margin-bottom: 0.2rem; }
+.resume h3 .meta { font-weight: normal; margin-left: 0.4rem; }
+.resume .role { margin: 0.6rem 0 0.2rem; }
+.resume .role .meta { display: block; }
+.resume ul { margin-top: 0.2rem; }
+.resume li { margin: 0.25rem 0; }

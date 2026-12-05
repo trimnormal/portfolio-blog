@@ -3,12 +3,25 @@ import Base from '../layouts/Base.astro';
 ---
 <Base title="About" description="Who I am and what this site is.">
   <h1>About</h1>
-  <!-- TODO(zach): replace with your own words. -->
   <p>
-    I'm Zach Corbishley, a cloud engineer moving into AI engineering. Day to day that means
-    AWS, Terraform, CI/CD and security. More and more it also means building with large
-    language models and agents.
+    I'm Zach Corbishley, an AI engineer in St. Paul, Minnesota. My specialty is cloud infrastructure and
+    solution architecture: designing the environments, networks, pipelines and security
+    controls that applications (and lately, AI workloads) run on.
   </p>
+
+  <h2>Preferred stack</h2>
+  <table class="stack">
+    <tr><th scope="row">Cloud</th><td>AWS (primary), Azure</td></tr>
+    <tr><th scope="row">AI / ML</th><td>Amazon Bedrock and AgentCore, SageMaker Studio, MLflow, Textract, RAG with vector search (LanceDB), Claude Code</td></tr>
+    <tr><th scope="row">Infrastructure as code</th><td>Terraform (reusable modules), Checkov, GitOps</td></tr>
+    <tr><th scope="row">Serverless &amp; events</th><td>Lambda, Step Functions, EventBridge, SQS, API Gateway, DynamoDB</td></tr>
+    <tr><th scope="row">Containers</th><td>Kubernetes, Helm, Docker</td></tr>
+    <tr><th scope="row">Data</th><td>Redshift, RDS</td></tr>
+    <tr><th scope="row">CI/CD</th><td>GitHub Actions, GitLab CI, Azure DevOps</td></tr>
+    <tr><th scope="row">Language</th><td>Python</td></tr>
+    <tr><th scope="row">Security</th><td>IAM, landing zones, policy guardrails for regulated industries (finance, medical devices)</td></tr>
+  </table>
+  <p>Full work history on my <a href="/resume/">resume</a>.</p>
 
   <h2>About this site</h2>
   <p>
@@ -19,8 +32,8 @@ import Base from '../layouts/Base.astro';
     pay for.
   </p>
   <p>
-    The look is a deliberate throwback. Fast pages, no ads, no tracking cookies, and it works
-    without JavaScript (except search).
+    The styling is a nod to the web of 1998, the year I was born. Pages load fast, carry no
+    ads or tracking cookies, and work without JavaScript (except search).
   </p>
   <p>Read <a href="/blog/site-architecture-v2/">how it's built</a>.</p>
 

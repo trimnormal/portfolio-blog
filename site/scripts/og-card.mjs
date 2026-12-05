@@ -19,17 +19,17 @@ const svg = `
   <rect x="32" y="32" width="${W - 64}" height="${H - 64}" fill="none" stroke="#888" stroke-width="1"/>
 
   <text x="80" y="150" font-family="Times New Roman, Times, serif" font-size="64" font-weight="bold" fill="#111">zacharycorbishley.com</text>
-  <text x="80" y="205" font-family="Times New Roman, Times, serif" font-size="34" font-style="italic" fill="#555">a cloud &amp; AI engineer's notebook</text>
+  <text x="80" y="205" font-family="Times New Roman, Times, serif" font-size="34" font-style="italic" fill="#555">notes on cloud architecture &amp; AI engineering</text>
   <line x1="80" y1="240" x2="${W - 80}" y2="240" stroke="#888" stroke-width="2"/>
 
   <text font-family="Times New Roman, Times, serif" font-size="34" fill="#111">
-    <tspan x="80" y="310">Notes on AWS, infrastructure as code,</tspan>
-    <tspan x="80" y="356">and building with LLMs and agents.</tspan>
+    <tspan x="80" y="310">AI engineer specializing in cloud</tspan>
+    <tspan x="80" y="356">infrastructure and solution architecture.</tspan>
   </text>
   <text x="80" y="420" font-family="Times New Roman, Times, serif" font-size="30" fill="#0000ee" text-decoration="underline">Read the blog &#187;</text>
 
-  <text x="80" y="${H - 72}" font-family="Courier New, Courier, monospace" font-size="24" fill="#555">[ home | blog | tags | search | about | rss ]</text>
-  <text x="${W - 80}" y="${H - 72}" text-anchor="end" font-family="Courier New, Courier, monospace" font-size="20" fill="#555">best viewed in any browser</text>
+  <text x="80" y="${H - 72}" font-family="Courier New, Courier, monospace" font-size="24" fill="#555">[ home | blog | about | resume | rss ]</text>
+  <text x="${W - 80}" y="${H - 72}" text-anchor="end" font-family="Courier New, Courier, monospace" font-size="20" fill="#555">styled like it's 1998</text>
 </svg>`;
 
 // High-res source (the site's headshot.jpg is too small for a 2x card).

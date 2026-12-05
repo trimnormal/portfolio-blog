@@ -6,7 +6,7 @@ export async function GET(context: APIContext) {
   const posts = await getPosts();
   return rss({
     title: 'zacharycorbishley.com',
-    description: "A cloud & AI engineer's notebook.",
+    description: 'Notes on cloud architecture and AI engineering by Zach Corbishley.',
     site: context.site!,
     trailingSlash: true,
     items: posts.map((post) => ({

@@ -1,0 +1,94 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base
+  title="Resume"
+  description="Resume of Zach Corbishley, AI engineer in St. Paul, Minnesota, specializing in cloud infrastructure, AI/ML platforms and solution architecture."
+>
+  <article class="resume">
+    <h1>Zachary Corbishley</h1>
+    <p class="meta">
+      AI Engineer &middot; cloud infrastructure &amp; solution architecture &middot; St. Paul, Minnesota<br />
+      <a href="https://www.linkedin.com/in/zachary-corbishley/">LinkedIn</a> &middot;
+      <a href="https://github.com/trimnormal">GitHub</a>
+    </p>
+
+    <h2>Summary</h2>
+    <p>
+      I build AI applications and the infrastructure they run on: RAG assistants and
+      document-processing pipelines, the ML platforms behind them, and the security controls
+      that get them approved in regulated industries. My specialty is the infrastructure layer.
+      I've spent five years doing cloud and platform engineering in finance and medical devices,
+      mostly on AWS with some Azure, with Terraform for nearly all of it.
+    </p>
+
+    <h2>Experience</h2>
+
+    <section>
+      <h3>Securian Financial <span class="meta">St. Paul, MN</span></h3>
+
+      <p class="role"><strong>AI Engineer</strong> <span class="meta">Jan 2026 &ndash; present</span></p>
+      <ul>
+        <li>Architected and helped build an instant claims-decision pipeline that uses generative AI to extract, summarize and annotate claim documents under strict privacy controls. It let the group insurance business announce instant payment for a line of benefit claims.</li>
+        <li>Built an agentic document-translation pipeline on Amazon Bedrock AgentCore, orchestrated with Step Functions and Lambda.</li>
+        <li>Delivered a PDF accessibility service that remediates contract documents to PDF/UA and WCAG 2.2 for ADA Title II compliance. Document services and marketing teams both use it.</li>
+        <li>Wrote Terraform modules for AgentCore runtimes, plus reusable GitHub workflows that build, version and publish Terraform modules across the enterprise.</li>
+      </ul>
+
+      <p class="role">
+        <strong>Engineering Consultant, Platform &amp; Tools Enablement</strong>
+        <span class="meta">Nov 2023 &ndash; Jan 2026 (promoted from Senior Analyst, Sep 2025)</span>
+      </p>
+      <ul>
+        <li>Designed a secure, serverless document-processing pipeline (OCR, LLM extraction and vector search) that ingested 25,000+ documents, about a million pages.</li>
+        <li>Built a retrieval-augmented generation (RAG) assistant that became part of several teams' daily work, answering 100+ questions a month. Iterated on the experience with product and operations partners to drive adoption.</li>
+        <li>Built a reusable, event-driven OCR service (containers on Kubernetes, event queues) that has processed 10,000+ documents and backs AI applications across several business units.</li>
+        <li>Led the move to a managed ML platform on Amazon SageMaker Studio, including browser-based IDEs, AI coding assistants, MLflow experiment tracking and per-team inference cost tracking. Packaged the environment so other teams could deploy it themselves.</li>
+        <li>Built secure serverless analytics integrations between the data warehouse and Lambda for finance teams.</li>
+        <li>Drove Terraform adoption across ML, data and tools teams with reusable modules and GitHub workflows.</li>
+        <li>Worked with cybersecurity and enterprise architecture to define IAM policies and get AI/ML platforms through security review.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>Boston Scientific <span class="meta">Arden Hills, MN</span></h3>
+      <p class="role">
+        <strong>Cloud Automation Engineer II, Technology Leadership Development Program</strong>
+        <span class="meta">May 2021 &ndash; Nov 2023</span>
+      </p>
+      <ul>
+        <li>Built reusable Terraform modules behind thousands of infrastructure deployments across AWS and Azure.</li>
+        <li>Led a database reserved-instance strategy across 25+ application teams, saving over $100K a year.</li>
+        <li>Delivered multi-tenant Kubernetes clusters and cloud landing zones with network isolation, compliance guardrails and policy enforcement.</li>
+        <li>Built infrastructure CI/CD in GitHub Actions, Azure DevOps and GitLab, including container image promotion and golden image pipelines.</li>
+        <li>Ran major engine upgrades for 40+ databases using blue/green deployments, with minimal downtime.</li>
+        <li>Coached an offshore managed-service provider on GitOps for infrastructure as code, speeding up rollouts by over 20%.</li>
+        <li>Led hiring and a 12-week program for an intern cohort: mentoring, technical training and onboarding.</li>
+      </ul>
+    </section>
+
+    <h2>Certifications</h2>
+    <ul>
+      <li>AWS Certified Solutions Architect &ndash; Associate</li>
+      <li>HashiCorp Certified: Terraform Associate</li>
+      <li>Scrum Alliance Certified Product Owner and ScrumMaster</li>
+      <li>Team Kanban Practitioner</li>
+    </ul>
+
+    <h2>Open source</h2>
+    <ul>
+      <li>
+        <a href="https://registry.terraform.io/modules/trimnormal/fsx-ontap/aws/latest">terraform-aws-fsx-ontap</a>:
+        a Terraform module for Amazon FSx for NetApp ONTAP, downloaded 2,400+ times.
+      </li>
+    </ul>
+
+    <h2>Education</h2>
+    <p>
+      <strong>University of Minnesota, Carlson School of Management</strong> <span class="meta">2017 &ndash; 2021</span><br />
+      B.S. Management Information Systems, minor in Business Analytics
+    </p>
+
+    <p class="meta">See also: <a href="/about/">about me and my preferred stack</a>.</p>
+  </article>
+</Base>
