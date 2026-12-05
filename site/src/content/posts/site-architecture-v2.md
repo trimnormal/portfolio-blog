@@ -37,6 +37,10 @@ viewer ──https──> CloudFront (WAF, CloudFront Functions)
 - A second CloudFront Function on **viewer-response** adds security headers: HSTS, a strict
   Content-Security-Policy, `X-Content-Type-Options`, `frame-ancestors 'none'` and friends.
   The site ships no inline scripts or styles, so the CSP can stay at `'self'`.
+- **TLS 1.3 only** (`TLSv1.3_2025` security policy). CloudFront offers hybrid post-quantum key
+  exchange (`X25519MLKEM768`: X25519 + ML-KEM-768), and modern browsers negotiate it automatically,
+  which protects traffic against "harvest now, decrypt later". TLS 1.2 is refused outright,
+  so no connection can fall back to a classical-only handshake.
 - **AWS WAF** with the AWS managed common and known-bad-inputs rule sets, plus per-IP rate limits.
 - **CloudFront flat-rate Free plan.** For $0/month it bundles CloudFront, WAF, the Route 53
   hosted zone and its DNS queries, and some S3 storage credit, with no overage charges. The

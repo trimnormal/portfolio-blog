@@ -120,3 +120,33 @@ footer { margin-top: 2rem; font-size: 0.8rem; color: var(--muted); }
 @media (max-width: 30rem) {
   .headshot { float: none; display: block; margin: 0 0 1rem; }
 }
+
+/* ---- Family apps (/app) ---- */
+.app-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; font-family: "Courier New", Courier, monospace; font-size: 0.95rem; }
+form.inline { display: inline; }
+button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--link); text-decoration: underline; cursor: pointer; }
+
+fieldset { border: 2px groove var(--rule); }
+legend { font-weight: bold; }
+.item-form label { display: inline-block; margin: 0 0.5rem 0.25rem 0; vertical-align: top; }
+.item-form input, .item-form select, button {
+  font: inherit;
+  font-size: 1rem;
+  background: var(--bg);
+  color: var(--fg);
+  border: 2px inset var(--rule);
+  padding: 0.15rem 0.3rem;
+}
+button { border-style: outset; background: var(--code-bg); cursor: pointer; }
+button:active { border-style: inset; }
+.item-form .short { width: 6rem; }
+.item-form .wide { width: min(40rem, 90vw); }
+
+table.inventory { width: 100%; font-size: 1rem; }
+table.inventory th { background: var(--code-bg); }
+table.inventory .num { text-align: right; white-space: nowrap; }
+table.inventory .actions { white-space: nowrap; width: 1%; }
+table.inventory .actions button { padding: 0 0.4rem; margin-left: 0.15rem; }
+.expired { color: #c00; font-weight: bold; }
+.soon { background: var(--mark); }
+@media (prefers-color-scheme: dark) { .expired { color: #ff6b6b; } }

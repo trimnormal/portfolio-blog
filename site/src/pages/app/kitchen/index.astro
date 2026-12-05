@@ -1,0 +1,53 @@
+---
+import App from '../../../layouts/App.astro';
+
+const locations = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
+---
+<App title="Kitchen inventory">
+  <h1>Kitchen inventory</h1>
+
+  <form id="item-form" class="item-form" autocomplete="off">
+    <fieldset>
+      <legend id="form-legend">Add an item</legend>
+      <input type="hidden" name="id" />
+      <p>
+        <label>Item<br /><input name="name" required maxlength="100" /></label>
+        <label>Qty<br /><input name="quantity" type="number" min="0" max="100000" step="any" value="1" class="short" /></label>
+        <label>Unit<br /><input name="unit" maxlength="20" placeholder="kg, cans..." class="short" /></label>
+        <label>Where<br />
+          <select name="location">
+            {locations.map((loc) => <option value={loc}>{loc}</option>)}
+          </select>
+        </label>
+        <label>Expires<br /><input name="expires" type="date" /></label>
+      </p>
+      <p><label>Notes<br /><input name="notes" maxlength="500" class="wide" /></label></p>
+      <p>
+        <button type="submit" id="submit-btn">Add item</button>
+        <button type="button" id="cancel-btn" hidden>Cancel</button>
+        <span id="form-status" class="meta" role="status"></span>
+      </p>
+    </fieldset>
+  </form>
+
+  <p>
+    <label>Filter: <input id="filter" type="search" placeholder="type to filter" /></label>
+    <span id="summary" class="meta"></span>
+  </p>
+
+  <div id="inventory" aria-live="polite"><p class="meta">Loading&hellip;</p></div>
+
+  <template id="location-template">
+    <section>
+      <h2></h2>
+      <table class="inventory">
+        <thead>
+          <tr><th>Item</th><th>Qty</th><th>Expires</th><th>Notes</th><th class="actions">&nbsp;</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </template>
+
+  <script is:inline type="module" src="/js/app/kitchen.js"></script>
+</App>
