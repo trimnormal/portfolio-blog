@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Search" description="Search every post on the site.">
+  <h1>Search</h1>
+  <form class="search-form" role="search" action="/search/" method="get">
+    <label for="q">Search all posts:</label><br />
+    <input id="q" name="q" type="search" autocomplete="off" />
+    <button type="submit">Search</button>
+  </form>
+  <p id="search-status" class="meta" aria-live="polite"></p>
+  <ol id="search-results"></ol>
+  <noscript>
+    <p>Search needs JavaScript. Try the <a href="/blog/">post list</a> or <a href="/tags/">tags</a> instead.</p>
+  </noscript>
+  <script is:inline type="module" src="/js/search.js"></script>
+</Base>

@@ -1,0 +1,40 @@
+---
+import Base from '../layouts/Base.astro';
+import PostList from '../components/PostList.astro';
+import { getPosts } from '../lib/posts';
+
+const recent = (await getPosts()).slice(0, 8);
+---
+<Base title="zacharycorbishley.com">
+  <img class="headshot" src="/images/headshot.jpg" alt="Photo of Zach" width="160" height="160" />
+
+  <h1>Hi, I'm Zach.</h1>
+  <p>
+    I'm a cloud engineer working my way into AI engineering. This site is where I
+    write down what I build and what I learn along the way: AWS, infrastructure as
+    code, and lately a lot of LLMs and agents.
+  </p>
+  <p>
+    The design is intentionally old-fashioned. The content is not.
+  </p>
+
+  <div class="clear"></div>
+
+  <h2>Recent writing</h2>
+  <PostList posts={recent} />
+  <p><a href="/blog/">All posts &raquo;</a></p>
+
+  <h2>Elsewhere</h2>
+  <ul>
+    <li><a href="https://www.linkedin.com/in/zachary-corbishley/">LinkedIn</a></li>
+    <li><a href="https://github.com/trimnormal">GitHub</a></li>
+    <li>Email: <a href="mailto:contact@zacharycorbishley.com">contact@zacharycorbishley.com</a></li>
+  </ul>
+
+  <div class="badges" aria-label="Badges">
+    <a class="badge" href="/blog/site-architecture-v2/">served by<br />CloudFront<br />+ S3</a>
+    <a class="badge" href="https://astro.build/">built with<br />Astro</a>
+    <a class="badge" href="/rss.xml">RSS<br />feed</a>
+    <span class="badge">no cookies<br />no tracking</span>
+  </div>
+</Base>
