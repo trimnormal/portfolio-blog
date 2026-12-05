@@ -1,5 +1,10 @@
-.terraform*
+.terraform/
 terraform.tfstate*
+*.tfplan
 .DS_Store
-images/*
 *.zip
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+build/

@@ -1,0 +1,122 @@
+/* Web 1.0, on purpose. System fonts, default-ish link colors, one column, no framework. */
+:root {
+  color-scheme: light dark;
+  --bg: #fffff8;
+  --fg: #111;
+  --muted: #555;
+  --link: #0000ee;
+  --visited: #551a8b;
+  --rule: #888;
+  --code-bg: #eeeee4;
+  --mark: #ffff66;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101010;
+    --fg: #e4e4dc;
+    --muted: #9a9a90;
+    --link: #8cb4ff;
+    --visited: #c59cff;
+    --rule: #555;
+    --code-bg: #1c1c1c;
+    --mark: #5a5a00;
+  }
+}
+
+html { background: var(--bg); color: var(--fg); }
+
+body {
+  max-width: 72ch;
+  margin: 0 auto;
+  padding: 1rem 1rem 3rem;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 1.15rem;
+  line-height: 1.55;
+}
+
+a { color: var(--link); }
+a:visited { color: var(--visited); }
+a:focus-visible { outline: 2px dotted currentColor; outline-offset: 2px; }
+
+h1, h2, h3 { font-weight: bold; line-height: 1.2; }
+h1 { font-size: 1.9rem; margin: 0.6em 0 0.2em; }
+h2 { font-size: 1.4rem; margin-top: 1.6em; }
+h3 { font-size: 1.15rem; }
+
+hr { border: 0; border-top: 1px solid var(--rule); margin: 1.2rem 0; }
+
+code, pre, kbd, .mono, nav, .meta, footer {
+  font-family: "Courier New", Courier, ui-monospace, monospace;
+}
+code { font-size: 0.9em; background: var(--code-bg); padding: 0 0.2em; }
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  padding: 0.75rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+pre code { background: none; padding: 0; }
+
+img { max-width: 100%; height: auto; }
+blockquote { margin-left: 0; padding-left: 1rem; border-left: 3px double var(--rule); color: var(--muted); }
+table { border-collapse: collapse; }
+th, td { border: 1px solid var(--rule); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+mark { background: var(--mark); color: inherit; }
+
+/* Masthead */
+.site-title { margin: 0.5rem 0 0.25rem; font-size: 1.6rem; font-weight: bold; }
+.site-title a, .site-title a:visited { color: var(--fg); text-decoration: none; }
+.tagline { margin: 0; color: var(--muted); font-style: italic; }
+nav { font-size: 0.95rem; margin-top: 0.5rem; }
+
+.meta { color: var(--muted); font-size: 0.85rem; }
+
+/* Post lists: "2026-12-05  Title" */
+ul.posts { list-style: none; padding: 0; }
+ul.posts li { margin: 0.35rem 0; }
+ul.posts .meta { display: inline-block; min-width: 11ch; }
+
+.headshot {
+  float: right;
+  width: 160px;
+  margin: 0 0 0.75rem 1rem;
+  border: 3px ridge var(--rule);
+}
+
+.badges { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+.badge {
+  display: inline-block;
+  width: 88px;
+  height: 31px;
+  box-sizing: border-box;
+  border: 2px outset var(--rule);
+  font-size: 9px;
+  line-height: 1.1;
+  padding: 3px 4px;
+  text-align: center;
+  text-decoration: none;
+  background: var(--code-bg);
+  color: var(--fg) !important;
+}
+
+footer { margin-top: 2rem; font-size: 0.8rem; color: var(--muted); }
+
+.search-form input[type="search"] {
+  width: 100%;
+  max-width: 32rem;
+  font: inherit;
+  padding: 0.25rem;
+  border: 2px inset var(--rule);
+  background: var(--bg);
+  color: var(--fg);
+}
+.search-form button { font: inherit; }
+
+.clear { clear: both; }
+
+@media (max-width: 30rem) {
+  .headshot { float: none; display: block; margin: 0 0 1rem; }
+}

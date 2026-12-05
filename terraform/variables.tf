@@ -1,9 +1,9 @@
 variable "domain_name" {
   type        = string
-  description = "The domain name for the website."
+  description = "Apex domain for the site. www redirects here."
 }
 
-variable "bucket_name" {
+variable "github_repo" {
   type        = string
-  description = "The name of the bucket without the www. prefix. Normally domain_name."
+  description = "owner/repo allowed to deploy via GitHub OIDC."
 }

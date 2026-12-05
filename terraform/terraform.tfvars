@@ -1,2 +1,2 @@
 domain_name = "zacharycorbishley.com"
-bucket_name = "zacharycorbishley.com"
+github_repo = "trimnormal/portfolio-blog"

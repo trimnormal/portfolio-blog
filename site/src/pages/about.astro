@@ -1,0 +1,33 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="About" description="Who I am and what this site is.">
+  <h1>About</h1>
+  <!-- TODO(zach): replace with your own words. -->
+  <p>
+    I'm Zach Corbishley, a cloud engineer moving into AI engineering. Day to day that means
+    AWS, Terraform, CI/CD and security. More and more it also means building with large
+    language models and agents.
+  </p>
+
+  <h2>About this site</h2>
+  <p>
+    Version 1 was my <a href="/blog/site-architecture-v1/">Cloud Resume Challenge</a> site.
+    Version 2 (this one) is a static <a href="https://astro.build/">Astro</a> build: Markdown
+    files in, plain HTML out. It is served from a private S3 bucket through a single CloudFront
+    distribution. Search runs in your browser against a prebuilt index, so there's no server to
+    pay for.
+  </p>
+  <p>
+    The look is a deliberate throwback. Fast pages, no cookies, no trackers, and it works
+    without JavaScript (except search).
+  </p>
+  <p>Read <a href="/blog/site-architecture-v2/">how it's built</a>.</p>
+
+  <h2>Contact</h2>
+  <p>
+    <a href="mailto:contact@zacharycorbishley.com">contact@zacharycorbishley.com</a> &middot;
+    <a href="https://www.linkedin.com/in/zachary-corbishley/">LinkedIn</a> &middot;
+    <a href="https://github.com/trimnormal">GitHub</a>
+  </p>
+</Base>

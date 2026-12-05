@@ -1,0 +1,12 @@
+---
+title: "Post title"
+summary: "One sentence shown in RSS, search results and link previews."
+date: 2026-01-01
+tags: [aws]
+draft: true
+---
+
+Copy this file to `<slug>.md` (the filename becomes the URL: /blog/<slug>/).
+Set `draft: false` when it's ready. Drafts only appear in `npm run dev`.
+
+Images go in `site/public/images/` and are referenced as `/images/name.png`.
