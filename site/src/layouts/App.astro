@@ -1,0 +1,26 @@
+---
+// Layout for the private family apps under /app/. CloudFront only serves these pages with a
+// valid session cookie; the data itself comes from /api/, which checks the cookie again.
+import Base from './Base.astro';
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+<Base title={title} noindex>
+  <div class="app-bar">
+    <span>[ <a href="/app/">family apps</a> | <a href="/app/kitchen/">kitchen</a> ]</span>
+    <span class="meta">
+      signed in as <strong id="whoami">&hellip;</strong>
+      &middot; <a href="/api/auth/passkey?return_to=/app/">add a passkey</a>
+      &middot;
+      <form class="inline" method="post" action="/api/auth/logout">
+        <button type="submit" class="link">sign out</button>
+      </form>
+    </span>
+  </div>
+  <hr />
+  <slot />
+  <script is:inline type="module" src="/js/app/common.js"></script>
+</Base>

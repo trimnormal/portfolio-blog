@@ -13,3 +13,11 @@ output "distribution_domain" {
 output "github_deploy_role_arn" {
   value = aws_iam_role.github_deploy.arn
 }
+
+output "user_pool_id" {
+  value = aws_cognito_user_pool.family.id
+}
+
+output "api_function_name" {
+  value = aws_lambda_function.api.function_name
+}

@@ -36,3 +36,41 @@ AWS_PROFILE=Admin scripts/deploy-site.sh
 ```
 
 CI uses the repo variables `AWS_DEPLOY_ROLE_ARN`, `SITE_BUCKET` and `DISTRIBUTION_ID` (see `terraform output`).
+
+## Family apps (`/app`)
+
+Private tools for the household, starting with the kitchen inventory at `/app/kitchen/`.
+
+```
+browser ── /app/* ──> CloudFront Function checks the signed session cookie ──> S3 (static pages)
+        ── /api/* ──> CloudFront (WAF) ──> API Gateway ──> Lambda (api/) ──> DynamoDB
+                                   sign-in: Cognito managed login at auth.zacharycorbishley.com
+```
+
+- **Sign-in**: Cognito (Essentials tier). Members sign in with a passkey, or with an emailed code that SES sends. There's no self sign-up.
+- **Sessions**: the Lambda exchanges the OAuth code server-side (PKCE plus the client secret), then sets an HMAC-signed `__Host-session` cookie (HttpOnly, 14 days). Tokens never reach browser JS. The same key lets a CloudFront Function gate `/app/*` at the edge for free.
+- **API hardening**:
+  - Every request must carry CloudFront's secret origin header.
+  - Writes must come from our own Origin.
+  - Request bodies are JSON only.
+  - API Gateway throttles each route.
+- **Sign everyone out**: `terraform apply -replace=random_password.session_key`.
+
+### Add a family member
+
+```sh
+scripts/add-family-member.sh someone@example.com "First Name"
+```
+
+SES is in sandbox mode, so the person first gets a one-time AWS email asking them to verify their address. After they click it:
+
+1. They go to `/app/` and sign in with an emailed code.
+2. On each device, they use **add a passkey**.
+
+### API development
+
+```sh
+cd api && uv run --group dev pytest   # or: python -m venv .venv && .venv/bin/pip install pytest && .venv/bin/pytest
+```
+
+`tests/test_edge_compat.py` runs the real CloudFront function in Node, to prove the edge and the API agree on the cookie format. Lambda code deploys with `terraform apply`.
