@@ -160,6 +160,7 @@ resource "aws_apigatewayv2_integration" "api" {
 }
 
 resource "aws_apigatewayv2_route" "api" {
+  #checkov:skip=CKV_AWS_309:Authorization is enforced in the Lambda (CloudFront origin secret + signed session cookie); a JWT authorizer can't read the HttpOnly cookie.
   api_id    = aws_apigatewayv2_api.api.id
   route_key = "ANY /api/{proxy+}"
   target    = "integrations/${aws_apigatewayv2_integration.api.id}"
