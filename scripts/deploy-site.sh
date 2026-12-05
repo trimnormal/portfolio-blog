@@ -40,6 +40,6 @@ aws s3 sync dist "s3://$SITE_BUCKET" \
   --cache-control "public, max-age=300" --delete --only-show-errors
 
 aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" \
-  --query 'Invalidation.Id' --output text
+  --query 'Invalidation.Id' --output text >/dev/null
 
-echo "Deployed to s3://$SITE_BUCKET"
+echo "Deployed site and invalidated the CloudFront cache."

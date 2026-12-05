@@ -29,13 +29,16 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
 
+      # Public repo = public logs. These are stored as Actions *secrets* (not variables) so
+      # GitHub masks the account-specific values everywhere in the logs.
       - uses: aws-actions/configure-aws-credentials@v5
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
+          mask-aws-account-id: true
 
       - name: Build and deploy
         env:
-          SITE_BUCKET: ${{ vars.SITE_BUCKET }}
-          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          DISTRIBUTION_ID: ${{ secrets.DISTRIBUTION_ID }}
         run: scripts/deploy-site.sh

@@ -20,8 +20,7 @@ The blog index, tag pages, RSS, sitemap and search pick up the post automaticall
 ## Infrastructure
 
 ```sh
-aws sso login --profile Admin
-export AWS_PROFILE=Admin
+aws sso login
 cd terraform && terraform init && terraform plan
 ```
 
@@ -32,10 +31,10 @@ The distribution is on the CloudFront flat-rate **Free** plan. That plan only al
 ## Deploy manually
 
 ```sh
-AWS_PROFILE=Admin scripts/deploy-site.sh
+scripts/deploy-site.sh
 ```
 
-CI uses the repo variables `AWS_DEPLOY_ROLE_ARN`, `SITE_BUCKET` and `DISTRIBUTION_ID` (see `terraform output`).
+CI uses the Actions secrets `AWS_DEPLOY_ROLE_ARN`, `SITE_BUCKET` and `DISTRIBUTION_ID` (values from `terraform output`). They're secrets rather than variables so GitHub masks them in the public logs.
 
 ## Family apps (`/app`)
 
