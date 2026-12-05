@@ -1,15 +1,5 @@
-# Existing hosted zone and certificate: imported, never recreated
-# (the zone's name servers are registered with the domain).
-
-import {
-  to = aws_route53_zone.main
-  id = "Z05378613P9MZWMQQ1EW7"
-}
-
-import {
-  to = aws_acm_certificate.cert
-  id = "arn:aws:acm:us-east-1:000000000000:certificate/cc4e6330-397f-4c77-a556-ab3fec6d5ae4"
-}
+# Hosted zone and certificate were created by hand and imported into state (Dec 2026);
+# never recreate them: the zone's name servers are registered with the domain.
 
 resource "aws_route53_zone" "main" {
   #checkov:skip=CKV2_AWS_38:DNSSEC needs a KMS key (~$1/mo) + registrar DS record; revisit later.
@@ -66,10 +56,6 @@ resource "aws_route53_record" "site" {
 }
 
 # ACM DNS validation record (one CNAME covers apex + wildcard). Keeps the cert auto-renewing.
-import {
-  to = aws_route53_record.cert_validation["zacharycorbishley.com"]
-  id = "Z05378613P9MZWMQQ1EW7__3129559c8eeafbd17969231dd302895c.zacharycorbishley.com._CNAME"
-}
 
 resource "aws_route53_record" "cert_validation" {
   for_each = {
