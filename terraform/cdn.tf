@@ -64,7 +64,7 @@ resource "aws_cloudfront_distribution" "site" {
   http_version        = "http2and3"
   comment             = var.domain_name
   default_root_object = "index.html"
-  aliases             = var.cutover ? [var.domain_name, "www.${var.domain_name}"] : []
+  aliases             = [var.domain_name, "www.${var.domain_name}"]
   web_acl_id          = aws_wafv2_web_acl.site.arn
 
   origin {
@@ -162,19 +162,9 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
-  dynamic "viewer_certificate" {
-    for_each = var.cutover ? [1] : []
-    content {
-      acm_certificate_arn      = aws_acm_certificate.cert.arn
-      ssl_support_method       = "sni-only"
-      minimum_protocol_version = "TLSv1.2_2021"
-    }
-  }
-
-  dynamic "viewer_certificate" {
-    for_each = var.cutover ? [] : [1]
-    content {
-      cloudfront_default_certificate = true
-    }
+  viewer_certificate {
+    acm_certificate_arn      = aws_acm_certificate.cert.arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
