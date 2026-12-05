@@ -138,3 +138,16 @@ def test_unknown_route_and_method(cfg):
     with pytest.raises(HttpError) as err:
         dispatch(cfg, Request.from_event(make_event("PATCH", "/api/me", headers={"origin": "https://example.com"})))
     assert err.value.status == 405
+
+
+def test_return_from_passkey_page_redirects_without_session(cfg):
+    _, _, _, tx_cookie = _start_login(cfg, "/app/kitchen/")
+    req = Request.from_event(make_event("GET", "/api/auth/callback", cookies={session.OAUTH_COOKIE: tx_cookie}))
+    resp = auth.callback(cfg, req, exchange=lambda *a: pytest.fail("must not exchange"))
+    assert resp.status == 302 and resp.headers["location"] == "/app/kitchen/"
+    assert not any(c.startswith(session.SESSION_COOKIE + "=") for c in resp.cookies)
+
+
+def test_code_without_tx_cookie_is_rejected(cfg):
+    req = Request.from_event(make_event("GET", "/api/auth/callback", query={"code": "c", "state": "s"}))
+    assert auth.callback(cfg, req).status == 400

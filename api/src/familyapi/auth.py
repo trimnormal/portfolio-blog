@@ -118,23 +118,38 @@ def id_token_claims(cfg: Config, id_token: str, now: float | None = None) -> dic
     return claims
 
 
+def _log_failure(reason: str, detail: str) -> None:
+    """Why a sign-in failed, for CloudWatch. Never logs codes, tokens or cookies."""
+    print(json.dumps({"event": "auth_callback_failed", "reason": reason, "detail": detail}))
+
+
 def callback(cfg: Config, req: Request, exchange: TokenExchange = exchange_code) -> Response:
     clear_tx = session.clear_cookie(session.OAUTH_COOKIE)
     tx = session.verify(req.cookies.get(session.OAUTH_COOKIE), cfg.session_key)
     state = req.query.get("state", "")
     code = req.query.get("code", "")
     if req.query.get("error"):
+        _log_failure("cognito_error", req.query.get("error", "")[:64])
         return html_page("Sign-in cancelled", "Cognito returned an error. Please try again.", 400)
+    if not code and not state:
+        # Back from managed login's /passkeys/add page: nothing to exchange. No session is issued
+        # here; the edge gate still requires the existing session cookie.
+        resp = redirect(safe_return_to(tx.get("return_to") if tx else None))
+        resp.cookies.append(clear_tx)
+        return resp
     if not tx or not code or not secrets.compare_digest(state, tx.get("state", "")):
+        _log_failure("state_mismatch" if tx else "missing_or_expired_tx", "")
         return html_page("Sign-in expired", "That sign-in attempt expired or didn't match. Please try again.", 400)
 
     try:
         tokens = exchange(cfg, code, tx["verifier"])
         claims = id_token_claims(cfg, tokens["id_token"])
-    except (HttpError, KeyError, OSError):
+    except (HttpError, KeyError, OSError) as exc:
+        _log_failure("exchange_failed", f"{type(exc).__name__}: {getattr(exc, 'message', exc)}"[:200])
         return html_page("Sign-in failed", "We couldn't complete sign-in. Please try again.", 401)
 
     if cfg.required_group not in claims.get("cognito:groups", []):
+        _log_failure("not_in_group", claims.get("sub", ""))
         resp = html_page("Not authorized", "Your account isn't a member of this site's family group.", 403)
         resp.cookies.append(clear_tx)
         return resp
