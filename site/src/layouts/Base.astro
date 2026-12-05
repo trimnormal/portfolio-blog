@@ -1,4 +1,6 @@
 ---
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import '../styles/web1.css';
 
 interface Props {
@@ -21,7 +23,9 @@ const fullTitle = title === siteName ? title : `${title} | ${siteName}`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const buildDate = new Date().toISOString().slice(0, 10);
 // Share card (LinkedIn, Slack, iMessage...). Regenerate with `node scripts/og-card.mjs`.
-const ogImage = new URL('/images/og-card.png', Astro.site);
+// The ?v= content hash makes LinkedIn/Slack re-fetch the image whenever it changes (they cache by URL).
+const ogCard = readFileSync(new URL('../../public/images/og-card.png', import.meta.url));
+const ogImage = new URL(`/images/og-card.png?v=${createHash('sha256').update(ogCard).digest('hex').slice(0, 10)}`, Astro.site);
 ---
 <!doctype html>
 <html lang="en">
@@ -40,8 +44,8 @@ const ogImage = new URL('/images/og-card.png', Astro.site);
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="627" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1254" />
     <meta property="og:image:alt" content="zacharycorbishley.com: a cloud and AI engineer's notebook" />
     <meta name="twitter:card" content="summary_large_image" />
   </head>

@@ -1,16 +1,19 @@
 // Renders the social share card (Open Graph image) used by LinkedIn, Slack, iMessage, etc.
-//   node scripts/og-card.mjs   ->  public/images/og-card.png (1200x627, LinkedIn's recommended size)
+//   node scripts/og-card.mjs   ->  public/images/og-card.png
+// Laid out at LinkedIn's 1200x627 but rendered at 2x (2400x1254) so it stays crisp on high-DPI
+// screens. Base.astro adds a content hash to the URL, so platforms re-fetch it when it changes.
 // Re-run after changing the text below or the headshot, then commit the PNG.
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
 
 const W = 1200;
 const H = 627;
+const SCALE = 2;
 const PHOTO = 230;
 const root = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 
 const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+<svg xmlns="http://www.w3.org/2000/svg" width="${W * SCALE}" height="${H * SCALE}" viewBox="0 0 ${W} ${H}">
   <rect width="100%" height="100%" fill="#fffff8"/>
   <rect x="24" y="24" width="${W - 48}" height="${H - 48}" fill="none" stroke="#888" stroke-width="3"/>
   <rect x="32" y="32" width="${W - 64}" height="${H - 64}" fill="none" stroke="#888" stroke-width="1"/>
@@ -29,13 +32,14 @@ const svg = `
   <text x="${W - 80}" y="${H - 72}" text-anchor="end" font-family="Courier New, Courier, monospace" font-size="20" fill="#555">best viewed in any browser</text>
 </svg>`;
 
-const photo = await sharp(root('public/images/headshot.jpg'))
-  .resize(PHOTO, PHOTO, { fit: 'cover', position: 'attention' })
-  .extend({ top: 4, bottom: 4, left: 4, right: 4, background: '#888' }) // ridge-ish frame
+// High-res source (the site's headshot.jpg is too small for a 2x card).
+const photo = await sharp(root('scripts/assets/headshot-source.jpg'))
+  .resize(PHOTO * SCALE, PHOTO * SCALE, { fit: 'cover', position: 'attention' })
+  .extend({ top: 4 * SCALE, bottom: 4 * SCALE, left: 4 * SCALE, right: 4 * SCALE, background: '#888' }) // frame
   .toBuffer();
 
 await sharp(Buffer.from(svg))
-  .composite([{ input: photo, left: W - 80 - PHOTO - 8, top: 280 }])
+  .composite([{ input: photo, left: (W - 80 - PHOTO - 8) * SCALE, top: 280 * SCALE }])
   .png({ compressionLevel: 9 })
   .toFile(root('public/images/og-card.png'));
 
