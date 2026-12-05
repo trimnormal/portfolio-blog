@@ -12,6 +12,8 @@ import {
 }
 
 resource "aws_route53_zone" "main" {
+  #checkov:skip=CKV2_AWS_38:DNSSEC needs a KMS key (~$1/mo) + registrar DS record; revisit later.
+  #checkov:skip=CKV2_AWS_39:DNS query logging isn't covered by the flat-rate plan and isn't needed here.
   name    = var.domain_name
   comment = "Managed by Terraform"
 
@@ -32,14 +34,14 @@ resource "aws_acm_certificate" "cert" {
   }
 
   lifecycle {
-    prevent_destroy = true
+    prevent_destroy       = true
+    create_before_destroy = true
   }
 }
 
-# Apex + www alias records. Only managed after cutover; allow_overwrite takes over
-# the hand-made records that currently point at the old distributions.
+# Apex + www alias records (A + AAAA) to the distribution.
 locals {
-  site_hostnames = var.cutover ? toset([var.domain_name, "www.${var.domain_name}"]) : toset([])
+  site_hostnames = toset([var.domain_name, "www.${var.domain_name}"])
   site_records = {
     for pair in setproduct(local.site_hostnames, ["A", "AAAA"]) : "${pair[0]}-${pair[1]}" => {
       name = pair[0]
