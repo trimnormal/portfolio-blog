@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "aws-opentelemetry-distro>=0.22.0",
     "bedrock-agentcore>=1.30.0",
     "familyapi",
     "strands-agents[bidi]>=1.69.0",

@@ -125,6 +125,14 @@ voice:  browser ─POST /api/assistant/connect─> Lambda: pre-signed wss:// URL
 - **Runtime lifecycle.** AgentCore reclaims a session after 300 s without requests and caps one at
   3600 s. Session state (history, proposals) lives in the microVM's memory only: an expired session
   means starting over (and re-sending photos).
+- **Observability.** The agent runs under ADOT (`aws-opentelemetry-distro`, entry point
+  `opentelemetry-instrument agent_main.py`), which traces Strands, Bedrock and DynamoDB calls into
+  CloudWatch's GenAI Observability view; AgentCore injects the `OTEL_*` settings. Runtime spans
+  and per-invocation application logs are vended deliveries in
+  [`observability.tf`](../terraform/observability.tf). Spans land in the runtime's own log group
+  (`UNIFIED_TRACES_DESTINATION_ENABLED`), not the account-wide `aws/spans`. It depends on
+  **CloudWatch Transaction Search**, a one-time account setting made in the console and not in
+  Terraform. See [ADR 0017](./adr/0017-agentcore-observability.md).
 
 ## Repository layout
 

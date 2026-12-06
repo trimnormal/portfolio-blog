@@ -99,7 +99,9 @@ What ships through Terraform:
 - **API Lambda:** `archive_file` zips `api/src` (stdlib + boto3, nothing to install).
 - **Agent:** `scripts/build-agent.sh` builds `build/agent.zip` for Python 3.13 / linux arm64 from
   `agent/uv.lock`, bundling `household_agent`, `familyapi` and `agent_main.py`. The build is
-  **deterministic** (fixed mtimes and permissions, sorted entries, no `bin/` or `RECORD`), so
+  **deterministic** (fixed mtimes and permissions, sorted entries, no `RECORD`, and no `bin/`
+  except `opentelemetry-instrument` with a portable shebang, which the runtime's entry point
+  names), so
   unchanged code means an identical zip, no S3 object change and no runtime update.
   **Run it before any local `terraform plan`**: `agent.tf` hashes the zip.
 - **CloudFront Functions:** templated from `terraform/cf-functions/*.js` and published on apply.
