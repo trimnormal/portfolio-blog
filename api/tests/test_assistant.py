@@ -199,8 +199,8 @@ def test_message_accepts_only_this_chats_photos(cfg, sent):
 
     sid = "user-1-chat-" + CHAT.replace("-", "")
     mine = f"uploads/{sid}/{'a' * 32}.jpg"
-    message(cfg, {"text": "add these", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())
-    assert json.loads(sent[-1][2]) == {"text": "add these", "imageKey": mine}
+    message(cfg, {"text": "add these", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())  # older pages
+    assert json.loads(sent[-1][2]) == {"text": "add these", "imageKeys": [mine]}
     message(cfg, {"text": "", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())  # photo alone is fine
     for bad in (
         f"uploads/user-2-chat-{'b' * 32}/{'a' * 32}.jpg",  # someone else's session
@@ -211,3 +211,69 @@ def test_message_accepts_only_this_chats_photos(cfg, sent):
         with pytest.raises(HttpError) as err:
             message(cfg, {"text": "hi", "chatId": CHAT, "imageKey": bad}, cookies=session_cookie())
         assert err.value.status == 400
+
+
+def test_message_relays_up_to_five_photos(cfg, sent):
+    import json
+
+    sid = "user-1-chat-" + CHAT.replace("-", "")
+    keys = [f"uploads/{sid}/{c * 32}.jpg" for c in "abcde"]
+    message(cfg, {"text": "", "chatId": CHAT, "imageKeys": keys}, cookies=session_cookie())
+    assert json.loads(sent[-1][2]) == {"text": "", "imageKeys": keys}
+    for bad in ([*keys, f"uploads/{sid}/{'f' * 32}.jpg"], [keys[0], keys[0]], keys[0]):
+        with pytest.raises(HttpError) as err:
+            message(cfg, {"text": "hi", "chatId": CHAT, "imageKeys": bad}, cookies=session_cookie())
+        assert err.value.status == 400
+
+
+def test_message_passes_a_proposal_through(cfg, monkeypatch, configured):
+    import json
+
+    proposal = {"id": "a" * 32, "status": "pending", "rows": [{"index": 0, "action": "add", "name": "milk"}]}
+    monkeypatch.setattr(assistant, "_post", lambda *a: {"reply": "Here's what I see.", "proposal": proposal})
+    body = json.loads(message(cfg, {"text": "add these", "chatId": CHAT}, cookies=session_cookie()).body)
+    assert body == {"reply": "Here's what I see.", "proposal": proposal}
+
+
+def apply_req(cfg, body, cookies=None):
+    event = make_event("POST", "/api/assistant/apply", cookies=cookies, headers=ORIGIN, body=body)
+    return dispatch(cfg, Request.from_event(event))
+
+
+def test_apply_relays_to_the_chat_session(cfg, monkeypatch, configured):
+    import json
+
+    calls = []
+    result = {
+        "applied": ["added milk (2 L, fridge)"],
+        "failed": [],
+        "skipped": [],
+        "summary": "Done",
+        "status": "applied",
+    }
+
+    def fake_post(url, headers, body):
+        calls.append(({k.lower(): v for k, v in headers.items()}, json.loads(body)))
+        return {"applied": result}
+
+    monkeypatch.setattr(assistant, "_post", fake_post)
+    rows = [{"index": 0, "quantity": 2}]
+    resp = apply_req(cfg, {"chatId": CHAT, "proposalId": "a" * 32, "rows": rows}, cookies=session_cookie())
+    assert json.loads(resp.body) == result
+    headers, payload = calls[0]
+    assert headers[assistant.SESSION_PARAM.lower()] == "user-1-chat-" + CHAT.replace("-", "")
+    assert payload == {"apply": {"proposalId": "a" * 32, "rows": rows, "dismiss": False}}
+
+
+def test_apply_validates_and_maps_agent_errors_to_409(cfg, monkeypatch, configured):
+    monkeypatch.setattr(assistant, "_post", lambda *a: {"error": "That proposal was already applied."})
+    with pytest.raises(HttpError) as err:
+        apply_req(cfg, {"chatId": CHAT, "proposalId": "a" * 32, "rows": []})
+    assert err.value.status == 401
+    for bad in ({"proposalId": "nope", "rows": []}, {"proposalId": "a" * 32, "rows": "x"}):
+        with pytest.raises(HttpError) as err:
+            apply_req(cfg, {"chatId": CHAT, **bad}, cookies=session_cookie())
+        assert err.value.status == 400
+    with pytest.raises(HttpError) as err:
+        apply_req(cfg, {"chatId": CHAT, "proposalId": "a" * 32, "rows": []}, cookies=session_cookie())
+    assert err.value.status == 409 and err.value.message == "That proposal was already applied."

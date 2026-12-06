@@ -21,6 +21,8 @@ from familyapi.shopping import ShoppingStore
 from familyapi.web import HttpError
 from strands import Agent, tool
 
+from . import proposals
+
 # Claude Opus 4.6 until this account's Bedrock quota for newer Claude models is raised from 0;
 # then set MANAGER_MODEL_ID=us.anthropic.claude-opus-5-5 (no code change).
 MANAGER_MODEL_ID = os.environ.get("MANAGER_MODEL_ID", "us.anthropic.claude-opus-4-6-v1")
@@ -53,13 +55,21 @@ important few) and mention the full list is on the shopping page in the family a
 When someone says they bought something on the list, check it off with restock so the kitchen
 quantity goes up.
 
-Photos: a family member may share a photo (groceries, a shelf, the fridge) and ask you to add or
-remove what's in it. If a request mentions a photo but none is attached, use view_latest_photo.
-First say what you can identify: item, approximate quantity and a sensible location, and how sure
-you are when it's unclear. Ask whether to go ahead. Change nothing based on a photo until they
-confirm in a later request, then apply exactly what they confirmed (they may drop or correct
-items). To remove items seen in a photo, match them to existing inventory by name and lower the
-quantities (to 0 if they're gone)."""
+Photos: a family member may share up to five photos at once (groceries, a shelf, the fridge) and
+ask you to add or remove what's in them. Count each item once even if it shows up in several
+photos. If a request mentions a photo but none is attached, use view_latest_photo. Never change
+the inventory directly from a photo; go through a proposal:
+- Call kitchen_list, then propose_photo_changes once with every change: "add" for new items,
+  "increase"/"decrease" (by an amount) or "remove" for items already in the inventory (use their
+  item_id), with an approximate quantity, a sensible location, and a short note when unsure.
+  Groceries being put away usually mean add/increase; items used up or thrown away mean decrease.
+- For [typed]: the proposal is shown as a card just below your reply, where they can edit and
+  apply it, so reply with one short sentence (mention anything you weren't sure about) and don't
+  list the items.
+- For [spoken]: briefly say what you found and ask whether to go ahead.
+- If they confirm in words ("yes", "all but the pickles", "only two milks"), call
+  apply_photo_proposal with their changes. Never add those items with the kitchen tools yourself:
+  the proposal can be applied only once, which prevents double counting."""
 
 
 def _json(value: Any) -> str:
@@ -256,12 +266,66 @@ def shopping_tools(store: ShoppingStore, actor: str) -> list:
     return [shopping_list, shopping_add, shopping_check_off, shopping_remove, kitchen_out_of, what_do_we_need]
 
 
+def proposal_tools(manager: HouseholdManager) -> list:
+    @tool
+    def propose_photo_changes(changes: list[dict]) -> str:
+        """Propose inventory changes from a photo for the family member to review (nothing is changed yet).
+
+        Args:
+            changes: One object per change: {"action": "add"|"increase"|"decrease"|"remove",
+                "name": new item name (add only), "item_id": id from kitchen_list (increase/decrease/remove),
+                "quantity": amount to add/take away, or the starting amount for add,
+                "unit": e.g. "L" (add only), "location": pantry|fridge|freezer|spices|other (add only),
+                "expires": optional YYYY-MM-DD (add only), "note": optional short note, e.g. "might be oat milk"}.
+        """
+        proposal, problems = proposals.build(changes, manager.store)
+        if proposal is not None:
+            manager.remember_proposal(proposal)
+        return _json(
+            {
+                "proposal_id": proposal.id if proposal else None,
+                "rows": proposal.public()["rows"] if proposal else [],
+                "problems": problems,
+            }
+        )
+
+    @tool
+    def apply_photo_proposal(
+        proposal_id: str, skip: list[int] | None = None, quantities: dict[str, float] | None = None
+    ) -> str:
+        """Apply a photo proposal the family member confirmed in words. Each proposal can be applied once.
+
+        Args:
+            proposal_id: The proposal_id returned by propose_photo_changes.
+            skip: Row indexes they don't want.
+            quantities: Corrected quantities by row index, e.g. {"0": 2}.
+        """
+        proposal = manager.proposals.get(proposal_id)
+        if proposal is None:
+            return _json({"error": "No such proposal in this conversation"})
+        skip_set = set(skip or [])
+        rows = [
+            {"index": i, **({"quantity": (quantities or {})[str(i)]} if str(i) in (quantities or {}) else {})}
+            for i in range(len(proposal.rows))
+            if i not in skip_set
+        ]
+        try:
+            return _json(proposals.apply(proposal, rows, manager.store, manager.actor))
+        except proposals.ProposalError as err:
+            return _json({"error": str(err)})
+
+    return [propose_photo_changes, apply_photo_proposal]
+
+
 class HouseholdManager:
     """One per AgentCore session, shared by that page's typed and spoken requests."""
 
     def __init__(self, store: KitchenStore, caller_name: str, model: Any = None) -> None:
         self._lock = threading.Lock()  # Strands agents aren't safe to call concurrently
-        self.latest_photo: bytes | None = None  # most recent photo shared in this session
+        self.latest_photos: list[bytes] = []  # most recent photos shared in this session
+        self.store, self.actor = store, caller_name
+        self.proposals: dict[str, proposals.Proposal] = {}  # this conversation's photo proposals
+        self._turn_proposal: proposals.Proposal | None = None  # proposed during the current turn
         if model is None:
             from strands.models.bedrock import BedrockModel
 
@@ -280,6 +344,7 @@ class HouseholdManager:
                 *kitchen_tools(store, caller_name),
                 *shopping_tools(ShoppingStore(store.table), caller_name),
                 self._view_latest_photo_tool(),
+                *proposal_tools(self),
             ],
             system_prompt=SYSTEM_PROMPT.format(
                 name=caller_name, today=dt.date.today().isoformat(), locations=", ".join(LOCATIONS)
@@ -290,27 +355,76 @@ class HouseholdManager:
     def _view_latest_photo_tool(self):
         @tool
         def view_latest_photo() -> dict:
-            """Look at the most recent photo shared in this conversation (for requests like "check the photo I sent")."""
-            if self.latest_photo is None:
+            """Look at the most recent photos shared in this conversation (for requests like "check the photo I sent")."""
+            if not self.latest_photos:
                 return {"status": "error", "content": [{"text": "No photo has been shared in this conversation yet."}]}
             return {
                 "status": "success",
-                "content": [{"image": {"format": "jpeg", "source": {"bytes": self.latest_photo}}}],
+                "content": [{"image": {"format": "jpeg", "source": {"bytes": b}}} for b in self.latest_photos],
             }
 
         return view_latest_photo
 
-    def ask_sync(self, request: str, channel: str = "typed", image: bytes | None = None) -> str:
-        """channel: "typed" or "spoken" (tells the model how to phrase the answer)."""
+    def remember_proposal(self, proposal: proposals.Proposal) -> None:
+        self.proposals[proposal.id] = proposal
+        while len(self.proposals) > 10:
+            del self.proposals[next(iter(self.proposals))]
+        self._turn_proposal = proposal
+
+    def ask_sync(self, request: str, channel: str = "typed", images: list[bytes] | None = None) -> str:
+        return self.ask_with_proposal(request, channel, images)[0]
+
+    def ask_with_proposal(
+        self, request: str, channel: str = "typed", images: list[bytes] | None = None
+    ) -> tuple[str, dict[str, Any] | None]:
+        """channel: "typed" or "spoken" (tells the model how to phrase the answer).
+
+        Returns the reply and, if the model proposed photo changes this turn, the proposal.
+        """
         with self._lock:  # typed and spoken requests in one session take turns
+            self._turn_proposal = None
             prompt: Any = f"[{channel}] {request}"
-            if image is not None:
-                self.latest_photo = image
+            if images:
+                self.latest_photos = list(images)
+                tag = "[photo attached]" if len(images) == 1 else f"[{len(images)} photos attached]"
                 prompt = [
-                    {"text": f"[{channel}] [photo attached] {request}"},
-                    {"image": {"format": "jpeg", "source": {"bytes": image}}},
+                    {"text": f"[{channel}] {tag} {request}"},
+                    *({"image": {"format": "jpeg", "source": {"bytes": b}}} for b in images),
                 ]
-            return str(self.agent(prompt)).strip() or "Done."
+            reply = str(self.agent(prompt)).strip() or "Done."
+            proposal = self._turn_proposal
+            return reply, (proposal.public() if proposal and proposal.status == "pending" else None)
+
+    def resolve_proposal(self, proposal_id: str, rows: Any, dismiss: bool = False) -> dict[str, Any]:
+        """Apply (or dismiss) a proposal from the page's card: no model call, but recorded in the
+        conversation so later typed or spoken requests know what changed."""
+        with self._lock:
+            proposal = self.proposals.get(proposal_id)
+            if proposal is None:
+                raise proposals.ProposalError("That proposal has expired. Send the photos again.")
+            if dismiss:
+                if proposal.status != "pending":
+                    raise proposals.ProposalError(f"That proposal was already {proposal.status}.")
+                proposal.status = "dismissed"
+                result: dict[str, Any] = {"applied": [], "failed": [], "skipped": [r["name"] for r in proposal.rows]}
+                said, answered = "Dismissed the photo proposal.", "Okay, I didn't change anything."
+            else:
+                result = proposals.apply(proposal, rows, self.store, self.actor)
+                said = "Applied the photo proposal from the card."
+                answered = (
+                    "; ".join(
+                        [
+                            *(["Done: " + ", ".join(result["applied"])] if result["applied"] else []),
+                            *(["Couldn't: " + ", ".join(result["failed"])] if result["failed"] else []),
+                            *(["Skipped: " + ", ".join(result["skipped"])] if result["skipped"] else []),
+                        ]
+                    )
+                    or "Nothing was selected, so nothing changed."
+                )
+            if self.agent.messages and self.agent.messages[-1]["role"] == "assistant":
+                self.agent.messages.append({"role": "user", "content": [{"text": f"[typed] {said}"}]})
+                self.agent.messages.append({"role": "assistant", "content": [{"text": answered}]})
+            return {**result, "summary": answered, "status": proposal.status}
 
     async def ask(self, request: str, channel: str = "spoken") -> str:
         return await asyncio.to_thread(self.ask_sync, request, channel)
@@ -326,7 +440,7 @@ class HouseholdManager:
             texts = [b["text"] for b in message.get("content", []) if "text" in b]
             has_tool = any("toolUse" in b or "toolResult" in b for b in message.get("content", []))
             if message["role"] == "user" and texts and not has_tool:
-                request = re.sub(r"^\[(typed|spoken)\]\s*(\[photo attached\]\s*)?", "", " ".join(texts)).strip()
+                request = re.sub(r"^(\[[a-z0-9 ]+\]\s*)+", "", " ".join(texts)).strip()
             elif message["role"] == "assistant" and texts and not has_tool and request:
                 pairs.append((request, " ".join(texts).strip()))
                 request = None
