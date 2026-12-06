@@ -162,6 +162,9 @@ table.stack th { text-align: left; white-space: nowrap; background: var(--code-b
 .resume ul { margin-top: 0.2rem; }
 .resume li { margin: 0.25rem 0; }
 
+/* `hidden` must win over layout rules like display:flex below. */
+[hidden] { display: none !important; }
+
 /* Household assistant */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .transcript {
