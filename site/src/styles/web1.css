@@ -157,18 +157,46 @@ table.inventory th { background: var(--code-bg); }
 table.inventory .num { text-align: right; white-space: nowrap; }
 table.inventory .actions { white-space: nowrap; width: 1%; }
 table.inventory .actions button { padding: 0 0.4rem; margin-left: 0.15rem; }
-/* Portrait phones: each inventory row becomes a stacked card; no sideways scrolling. */
-@media (max-width: 36rem) {
+/* Rows edit in place: borderless inputs that look like text until hovered or focused. */
+table.inventory td { padding: 0.1rem 0.2rem; }
+table.inventory input, table.inventory select {
+  font: inherit; font-size: 1rem; width: 100%; min-width: 0; box-sizing: border-box;
+  background: transparent; color: var(--fg); border: 2px solid transparent; padding: 0.1rem 0.2rem;
+}
+table.inventory input:hover, table.inventory select:hover { border-color: var(--rule); }
+table.inventory input:focus, table.inventory select:focus { border-style: inset; border-color: var(--rule); background: var(--bg); }
+table.inventory input.f-name { min-width: 10rem; }
+table.inventory input.f-num { width: 4rem; text-align: right; }
+table.inventory input.f-unit { width: 4.5rem; }
+table.inventory input.f-notes { min-width: 8rem; }
+table.inventory select { min-width: 5.5rem; }
+table.inventory input[type="date"] { width: 9.5rem; }
+/* Nine editable columns don't fit the 72ch text column: on wide screens the inventory breaks out
+   to a wider block centred on the page; narrower screens get the card layout below. */
+@media (min-width: 62rem) {
+  #inventory { position: relative; left: 50%; transform: translateX(-50%); width: min(70rem, calc(100vw - 2rem)); }
+}
+table.inventory .row-status { display: block; font-size: 0.8em; white-space: normal; }
+table.inventory .row-status:empty { display: none; }
+table.inventory input.soon { background: var(--mark); }
+table.inventory input.expired { color: #c00; font-weight: bold; }
+@media (prefers-color-scheme: dark) { table.inventory input.expired { color: #ff6b6b; } }
+/* Phones and tablets: each inventory row becomes a stacked card; no sideways scrolling. */
+@media (max-width: 61.99rem) {
   table.inventory, table.inventory tbody, table.inventory tr, table.inventory td { display: block; width: 100%; }
   table.inventory thead { display: none; }
   table.inventory tr { border: 2px groove var(--rule); margin: 0 0 0.6rem; padding: 0.4rem 0.6rem; }
   table.inventory td { border: 0; padding: 0.1rem 0; text-align: left; }
   table.inventory td:empty { display: none; }
-  table.inventory td:first-child { font-weight: bold; }
+  table.inventory td:first-child input { font-weight: bold; }
+  table.inventory td[data-label] { display: flex; align-items: center; gap: 0.4rem; }
+  table.inventory td[data-label]::before { flex: 0 0 7.5rem; }
+  table.inventory td[data-label] input, table.inventory td[data-label] select { flex: 1 1 auto; width: auto; text-align: left; border-color: var(--rule); }
   table.inventory td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-family: "Courier New", Courier, monospace; font-size: 0.85em; }
-  table.inventory td.num { white-space: normal; text-align: left; }
   table.inventory .actions { width: auto; white-space: normal; padding-top: 0.4rem; }
   table.inventory .actions button { min-width: 2.75rem; min-height: 2.75rem; margin: 0 0.4rem 0 0; } /* touch targets */
+}
+@media (max-width: 36rem) {
   .item-form label:has(input[name="name"]), .item-form label:has(input[name="notes"]) { display: block; }
   .item-form input[name="name"], .item-form input[name="notes"] { width: 100%; }
 }

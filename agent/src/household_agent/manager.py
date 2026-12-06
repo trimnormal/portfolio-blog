@@ -42,7 +42,9 @@ quantity (to 0 if finished) rather than deleting. Only delete when asked to remo
 kitchen_remove needs confirmed=true: the first call returns a summary; relay it as a question and
 only confirm after the family member agrees in a later request. If a tool returns an error,
 explain it briefly. Items can have a keep-stocked level (keep_at_least, e.g. milk 2 L, eggs 12);
-set it when someone says "we always want X" or "keep at least X".
+set it when someone says "we always want X" or "keep at least X". Items can also track how much
+is left in the open container (remaining, a percent: "the cumin is half gone" = 50); the last
+container at 25% or less counts as low.
 
 Shopping list: when someone says we're out of something, or finished or used up the last of it,
 use kitchen_out_of (sets it to 0 and puts it on the list); if it isn't in the inventory, just
@@ -53,7 +55,7 @@ add them. For [spoken] answers, summarize (how many things, roughly what kind, t
 important few) and mention the full list is on the shopping page in the family apps. For
 [typed] answers, give a plain dash list and mention the shopping page (/app/shopping/).
 When someone says they bought something on the list, check it off with restock so the kitchen
-quantity goes up.
+quantity goes up (if the kitchen didn't have it, restock adds it to the pantry: mention that).
 
 Photos: a family member may share up to five photos at once (groceries, a shelf, the fridge) and
 ask you to add or remove what's in them. Count each item once even if it shows up in several
@@ -87,7 +89,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
 
     @tool
     def kitchen_list() -> str:
-        """List every item in the kitchen inventory with id, name, quantity, unit, location, expires (YYYY-MM-DD) and notes."""
+        """List every item in the kitchen inventory with id, name, quantity, unit, location, expires (YYYY-MM-DD), notes, keepAtLeast and remaining (% left in the open container, "" if not tracked)."""
         return run(store.list)
 
     @tool
@@ -99,6 +101,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
         expires: str = "",
         notes: str = "",
         keep_at_least: float | None = None,
+        remaining: float | None = None,
     ) -> str:
         """Add a new item to the kitchen inventory.
 
@@ -110,6 +113,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
             expires: Optional expiry date as YYYY-MM-DD.
             notes: Optional short note.
             keep_at_least: Optional keep-stocked level in the same unit; below it the item counts as low.
+            remaining: Optional percent (0-100) left in the open container, e.g. 50 for a half-used jar.
         """
         return run(
             store.create,
@@ -121,6 +125,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
                 "expires": expires,
                 "notes": notes,
                 "keepAtLeast": "" if keep_at_least is None else keep_at_least,
+                "remaining": "" if remaining is None else remaining,
             },
             actor,
         )
@@ -135,6 +140,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
         expires: str | None = None,
         notes: str | None = None,
         keep_at_least: float | None = None,
+        remaining: float | None = None,
     ) -> str:
         """Change some fields of an existing item; fields left out stay the same.
 
@@ -147,6 +153,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
             expires: New expiry date YYYY-MM-DD, or "" to clear it.
             notes: New notes.
             keep_at_least: New keep-stocked level (0 stops tracking it).
+            remaining: Percent (0-100) left in the open container, e.g. 50 when "the cumin is half gone".
         """
         changes = {
             k: v
@@ -158,6 +165,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
                 "expires": expires,
                 "notes": notes,
                 "keepAtLeast": keep_at_least,
+                "remaining": remaining,
             }.items()
             if v is not None
         }
@@ -223,7 +231,7 @@ def shopping_tools(store: ShoppingStore, actor: str) -> list:
 
         Args:
             entry_id: The entry's id from shopping_list.
-            restock: Also raise the matching kitchen item's quantity (by the entry's quantity, or up to its keep level, or by 1).
+            restock: Also raise the matching kitchen item's quantity (by the entry's quantity, or up to its keep level, or by 1); adds it to the pantry if the kitchen doesn't have it.
             quantity: Optional amount actually bought, if different from the entry ("bought 2 L milk").
         """
         changes: dict[str, Any] = {"checked": True, "restock": restock}
@@ -259,7 +267,7 @@ def shopping_tools(store: ShoppingStore, actor: str) -> list:
 
     @tool
     def what_do_we_need() -> str:
-        """Everything for "what do we need?": kitchen items that are out, low (below keep level), expired or expiring
+        """Everything for "what do we need?": kitchen items that are out, low (below keep level, or the last container at most 25% full), expired or expiring
         within 3 days (each with onList), plus the unchecked shopping list (onList)."""
         return run(store.needs)
 

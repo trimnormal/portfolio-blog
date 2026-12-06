@@ -89,6 +89,28 @@ import Testing
     #expect(ShoppingModel.restockMessage(entries[2]) == "Rice checked off; kitchen now has 2 kg Rice.")
 }
 
+@Test func remainingPercentAndRestockedNew() throws {
+    let items = try JSONDecoder().decode(ItemList.self, from: Data(#"""
+    {"items":[{"id":"a","name":"Cumin","quantity":1,"unit":"jar","location":"spices","remaining":20},
+     {"id":"b","name":"Paprika","quantity":1,"unit":"jar","location":"spices","remaining":50},
+     {"id":"c","name":"Oregano","quantity":2,"unit":"jar","location":"spices","remaining":10},
+     {"id":"d","name":"Thyme","quantity":1,"location":"spices","remaining":""}]}
+    """#.utf8)).items
+    #expect(items[0].remaining.value == 20 && items[0].isLow)
+    #expect(!items[1].isLow && !items[2].isLow)  // half full; a spare jar
+    #expect(items[3].remaining.value == nil && !items[3].isLow)
+    #expect(items[0].draft.remaining.value == 20)  // PUT sends it back, so saving keeps it
+
+    let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ItemDraft(name: "Salt"))) as? [String: Any]
+    #expect(body?["remaining"] as? String == "")
+
+    let entry = try JSONDecoder().decode(ShoppingEntry.self, from: Data(#"""
+    {"id":"1","name":"Apples","quantity":4,"unit":"apple","checked":true,"restockedNew":true,
+     "restocked":{"id":"e","name":"Apples","quantity":4,"unit":"apple","location":"pantry"}}
+    """#.utf8))
+    #expect(ShoppingModel.restockMessage(entry) == "Apples checked off and added to the kitchen: 4 apple Apples in the pantry.")
+}
+
 @Test func needsSuggestionsSkipWhatsOnTheList() throws {
     let needs = try JSONDecoder().decode(Needs.self, from: Data(#"""
     {"out":[{"id":"a","name":"Milk","quantity":0,"onList":true}],

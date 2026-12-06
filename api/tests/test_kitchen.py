@@ -142,4 +142,41 @@ def test_validate_defaults():
         "expires": "",
         "notes": "",
         "keepAtLeast": "",
+        "remaining": "",
     }
+
+
+def test_remaining_validation():
+    assert kitchen.validate({"name": "Cumin"})["remaining"] == ""
+    assert kitchen.validate({"name": "Cumin", "remaining": 50})["remaining"] == Decimal("50")
+    assert kitchen.validate({"name": "Cumin", "remaining": None})["remaining"] == ""
+    for bad in (101, -1, "half", True):
+        with pytest.raises(HttpError, match="remaining"):
+            kitchen.validate({"name": "Cumin", "remaining": bad})
+
+
+def test_put_without_remaining_keeps_it(cfg, table):
+    _, cumin = call(cfg, "POST", "/api/kitchen/items", {"name": "Cumin", "unit": "jar", "remaining": 50})
+    assert cumin["remaining"] == 50
+    url = f"/api/kitchen/items/{cumin['id']}"
+    # An older client (no "remaining" in its payload) saves the item: the value survives.
+    _, saved = call(cfg, "PUT", url, {"name": "Cumin", "quantity": 2, "unit": "jar"})
+    assert saved["quantity"] == 2 and saved["remaining"] == 50
+    _, cleared = call(cfg, "PUT", url, {"name": "Cumin", "quantity": 2, "unit": "jar", "remaining": ""})
+    assert cleared["remaining"] == ""
+
+
+@pytest.mark.parametrize(
+    "item,low",
+    [
+        ({"quantity": 1, "remaining": 25}, True),
+        ({"quantity": 1, "remaining": 26}, False),
+        ({"quantity": 0.5, "remaining": 10}, True),
+        ({"quantity": 2, "remaining": 10}, False),  # a spare container
+        ({"quantity": 0, "remaining": 10}, False),  # out, not low
+        ({"quantity": 1, "keepAtLeast": 2}, True),
+        ({"quantity": 1}, False),
+    ],
+)
+def test_is_low(item, low):
+    assert kitchen.is_low({"keepAtLeast": "", "remaining": "", **item}) is low

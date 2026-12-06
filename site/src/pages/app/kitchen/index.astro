@@ -8,8 +8,7 @@ const locations = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
 
   <form id="item-form" class="item-form" autocomplete="off">
     <fieldset>
-      <legend id="form-legend">Add an item</legend>
-      <input type="hidden" name="id" />
+      <legend>Add an item</legend>
       <p>
         <label>Item<br /><input name="name" required maxlength="100" /></label>
         <label>Qty<br /><input name="quantity" type="number" min="0" max="100000" step="any" value="1" class="short" /></label>
@@ -20,12 +19,12 @@ const locations = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
           </select>
         </label>
         <label>Expires<br /><input name="expires" type="date" /></label>
+        <label title="How full the open container is, e.g. 50 for a half-used jar. The last one at 25% or less counts as low.">% left<br /><input name="remaining" type="number" min="0" max="100" step="any" class="short" /></label>
         <label title="Below this it shows up on the shopping page as low">Keep at least<br /><input name="keepAtLeast" type="number" min="0" max="100000" step="any" class="short" /></label>
       </p>
       <p><label>Notes<br /><input name="notes" maxlength="500" class="wide" /></label></p>
       <p>
-        <button type="submit" id="submit-btn">Add item</button>
-        <button type="button" id="cancel-btn" hidden>Cancel</button>
+        <button type="submit">Add item</button>
         <span id="form-status" class="meta" role="status"></span>
       </p>
     </fieldset>
@@ -35,6 +34,7 @@ const locations = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
     <label>Filter: <input id="filter" type="search" placeholder="type to filter" /></label>
     <span id="summary" class="meta"></span>
   </p>
+  <p class="meta">Edit any field in the list; it saves when you leave the field or press Enter.</p>
 
   <div id="inventory" aria-live="polite"><p class="meta">Loading&hellip;</p></div>
 
@@ -43,7 +43,12 @@ const locations = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
       <h2></h2>
       <table class="inventory">
         <thead>
-          <tr><th>Item</th><th>Qty</th><th>Expires</th><th>Notes</th><th class="actions">&nbsp;</th></tr>
+          <tr>
+            <th>Item</th><th>Qty</th><th>Unit</th>
+            <th title="How full the open container is">% left</th>
+            <th title="Below this it shows up on the shopping page as low">Keep at least</th>
+            <th>Where</th><th>Expires</th><th>Notes</th><th class="actions">&nbsp;</th>
+          </tr>
         </thead>
         <tbody></tbody>
       </table>

@@ -107,6 +107,7 @@ struct KitchenRow: View {
 
     private var quantityText: String {
         var text = amountText(item.quantity, item.unit)
+        if let left = item.remaining.value { text += " · \(formatAmount(left))% left" }
         if let keep = item.keepAtLeast.value { text += " (keep \(formatAmount(keep)))" }
         return text
     }
@@ -124,6 +125,7 @@ struct ItemEditor: View {
     @State private var hasExpiry = false
     @State private var expires = Date()
     @State private var keepAtLeast = ""
+    @State private var remaining = ""
     @State private var notes = ""
 
     var body: some View {
@@ -141,6 +143,7 @@ struct ItemEditor: View {
                 if hasExpiry {
                     DatePicker("Expiry date", selection: $expires, displayedComponents: .date)
                 }
+                TextField("% left in the open one (optional)", text: $remaining).keyboardType(.decimalPad)
                 TextField("Keep at least (optional)", text: $keepAtLeast).keyboardType(.decimalPad)
                 TextField("Notes", text: $notes, axis: .vertical)
             }
@@ -153,7 +156,8 @@ struct ItemEditor: View {
                         onSave(draft)
                         dismiss()
                     }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || number(quantity) == nil)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || number(quantity) == nil
+                        || !(number(remaining).map { (0...100).contains($0) } ?? true))
                 }
             }
             .onAppear(perform: fill)
@@ -169,7 +173,7 @@ struct ItemEditor: View {
         ItemDraft(name: name.trimmingCharacters(in: .whitespaces), quantity: number(quantity) ?? 1,
                   unit: unit.trimmingCharacters(in: .whitespaces), location: location,
                   expires: hasExpiry ? Self.day.string(from: expires) : "",
-                  notes: notes, keepAtLeast: number(keepAtLeast))
+                  notes: notes, keepAtLeast: number(keepAtLeast), remaining: number(remaining))
     }
 
     private func fill() {
@@ -183,6 +187,7 @@ struct ItemEditor: View {
             expires = date
         }
         keepAtLeast = item.keepAtLeast.value.map(formatAmount) ?? ""
+        remaining = item.remaining.value.map(formatAmount) ?? ""
         notes = item.notes
     }
 

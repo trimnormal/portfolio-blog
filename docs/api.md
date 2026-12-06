@@ -132,6 +132,7 @@ Kitchen item:
 | `expires` | string | `YYYY-MM-DD` or `""` |
 | `notes` | string | ≤ 500 chars |
 | `keepAtLeast` | number or `""` | Keep-stocked level, 0–100000; `""` = not tracked. Below it, the item shows as *low* in `/api/shopping/needs`. |
+| `remaining` | number or `""` | Percent left in the open container, 0–100 (a half-used jar of cumin is `50`); `""` = not tracked. The last container (`quantity` ≤ 1) at 25% or less counts as *low*. |
 | `updatedAt` | string | Read-only, ISO 8601 UTC (seconds) |
 | `updatedBy` | string | Read-only, member's name (or email/sub) |
 
@@ -150,7 +151,8 @@ Session. Body: item fields. `201` with the new item.
 ### `PUT /api/kitchen/items/{id}`
 
 Session. **Full replace**: every field is validated and missing ones take their defaults (send the
-whole item). `200` with the updated item; `400` bad ID; `409` if the item was deleted meanwhile.
+whole item). One exception: if `remaining` is left out, the stored value is kept, so clients that
+predate the field can't wipe it. Send `"remaining": ""` to clear it. `200` with the updated item; `400` bad ID; `409` if the item was deleted meanwhile.
 
 ### `DELETE /api/kitchen/items/{id}`
 
@@ -181,7 +183,10 @@ Session. Body: `name` (required), `quantity`, `unit`, `notes`, `itemId`.
 
 - `201` with the new entry.
 - `200` with the **existing** entry plus `"alreadyOnList": true` if an unchecked entry with the same
-  name (case-insensitive) is already on the list. Nothing is added.
+  name is already on the list. Nothing is added.
+
+Names match ignoring case, extra spaces and a plural last word: "Apples" = "apple", "tomatoes" =
+"tomato", "berries" = "berry". The other words must be the same, so "apple juice" ≠ "apples".
 
 ### `PUT /api/shopping/items/{id}`
 
@@ -193,10 +198,15 @@ Session. **Partial update**: send only what changes.
 | `checked` | boolean |
 | `restock` | boolean. Only acts when the entry goes from unchecked to checked. |
 
-`200` with the entry. With `restock: true` on check-off, the response also has `restocked`: the
-updated kitchen item, or `null` if none matched (by `itemId`, then by name). The kitchen quantity
-goes up by the entry's `quantity` if set, else up to the item's `keepAtLeast`, else by 1 (capped at
-100000). `409` if the entry was removed.
+`200` with the entry. With `restock: true` on check-off, the response also has:
+
+- `restocked`: the kitchen item it updated or created.
+- `restockedNew`: `true` if no kitchen item matched (by `itemId`, then by name), so one was created
+  in the **pantry** with the entry's `name`, `unit` and `quantity` (`1` if the entry has none).
+
+A matched item's quantity goes up by the entry's `quantity` if set, else up to the item's
+`keepAtLeast`, else by 1 (capped at 100000). If it was at 0, its `remaining` is cleared, since the
+container in use is now a new one. `409` if the entry was removed.
 
 ```json
 {"checked": true, "restock": true}
@@ -225,7 +235,7 @@ Session. Everything that answers "what do we need?":
 ```
 
 Each kitchen item appears in at most one bucket, the first that fits: `out` (quantity 0), `low`
-(below `keepAtLeast`), `expired` (before today), `expiringSoon` (within 3 days). `onList` on an
+(below `keepAtLeast`, or `remaining` ≤ 25 with `quantity` ≤ 1), `expired` (before today), `expiringSoon` (within 3 days). `onList` on an
 item says whether an unchecked entry links to it or shares its name; the top-level `onList` is
 the unchecked shopping list.
 

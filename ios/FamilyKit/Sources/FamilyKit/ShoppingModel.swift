@@ -47,6 +47,10 @@ public final class ShoppingModel {
         guard let item = restocked else {
             return "\(entry.name) checked off (not in the kitchen inventory, so nothing to restock)."
         }
+        if entry.restockedNew {
+            return "\(entry.name) checked off and added to the kitchen: "
+                + "\(amountText(item.quantity, item.unit)) \(item.name) in the \(item.location)."
+        }
         return "\(entry.name) checked off; kitchen now has \(amountText(item.quantity, item.unit)) \(item.name)."
     }
 

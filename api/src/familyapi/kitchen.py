@@ -67,6 +67,11 @@ def validate(data: Any) -> dict[str, Any]:
     # Keep-stocked level: below this the item shows up in "what do we need". "" = not tracked.
     keep = data.get("keepAtLeast", "")
     keep_at_least = "" if keep in ("", None) else number(keep, "keepAtLeast")
+    # How full the open container is, 0-100 (e.g. a half-used jar of cumin). "" = not tracked.
+    left = data.get("remaining", "")
+    remaining = "" if left in ("", None) else number(left, "remaining")
+    if remaining != "" and remaining > 100:
+        raise HttpError(400, "remaining must be a percentage from 0 to 100")
 
     expires = _text(data, "expires", 10)
     if expires:
@@ -83,10 +88,23 @@ def validate(data: Any) -> dict[str, Any]:
         "expires": expires,
         "notes": notes,
         "keepAtLeast": keep_at_least,
+        "remaining": remaining,
     }
 
 
-FIELDS = ("name", "quantity", "unit", "location", "expires", "notes", "keepAtLeast")
+FIELDS = ("name", "quantity", "unit", "location", "expires", "notes", "keepAtLeast", "remaining")
+LOW_REMAINING = 25  # % left on the last container at or below which an item counts as low
+
+
+def is_low(item: dict[str, Any]) -> bool:
+    """Above 0 but running low: below the keep-stocked level, or the last container nearly used up."""
+    qty = Decimal(str(item["quantity"]))
+    if qty == 0:
+        return False
+    keep, left = item.get("keepAtLeast", ""), item.get("remaining", "")
+    if keep != "" and qty < Decimal(str(keep)):
+        return True
+    return left != "" and qty <= 1 and Decimal(str(left)) <= LOW_REMAINING
 
 
 def _public(item: dict[str, Any]) -> dict[str, Any]:
@@ -151,8 +169,14 @@ class KitchenStore:
         return _public(item)
 
     def update(self, item_id: str, data: Any, actor: str) -> dict[str, Any]:
-        """Replace an item's fields (all fields validated, missing ones take defaults)."""
+        """Replace an item's fields (all fields validated, missing ones take defaults).
+
+        Exception: a missing "remaining" keeps the stored value, so clients that predate the
+        field can't wipe it by saving an item.
+        """
         fields = {**validate(data), **self._stamp(actor)}
+        if "remaining" not in data:
+            del fields["remaining"]
         try:
             result = self.table.update_item(
                 Key=self._key(item_id),
