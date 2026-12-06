@@ -58,7 +58,6 @@ resource "aws_cloudfront_function" "app_gate" {
 resource "aws_cloudfront_distribution" "site" {
   #checkov:skip=CKV_AWS_86:Access logging is available on the paid flat-rate tiers only; not needed here.
   #checkov:skip=CKV_AWS_310:Origin failover not needed for a static site.
-  #checkov:skip=CKV_AWS_374:No geo restriction by design.
   #checkov:skip=CKV2_AWS_32:Security headers are set by the viewer-response CloudFront Function.
   #checkov:skip=CKV2_AWS_47:WAF is attached; Log4j rules are covered by KnownBadInputs.
   enabled             = true
@@ -158,9 +157,12 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
 
+  # Built-in geo restriction: free on the Free plan, no WAF rule slot, and it runs before WAF
+  # and the CloudFront Functions. Blocked viewers get CloudFront's own 403 (ADR 0017).
   restrictions {
     geo_restriction {
-      restriction_type = "none"
+      restriction_type = "whitelist"
+      locations        = var.geo_allowed_countries
     }
   }
 
