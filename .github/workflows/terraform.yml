@@ -53,7 +53,7 @@ jobs:
       - name: Mask the AWS account ID in all later output
         run: echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
       - name: terraform init
-        run: terraform -chdir=terraform init -no-color
+        run: terraform -chdir=terraform init -no-color -lockfile=readonly
       - name: terraform plan
         id: plan
         run: |
@@ -98,6 +98,6 @@ jobs:
       - name: Mask the AWS account ID in all later output
         run: echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
       - name: terraform init
-        run: terraform -chdir=terraform init -no-color
+        run: terraform -chdir=terraform init -no-color -lockfile=readonly
       - name: terraform apply
         run: terraform -chdir=terraform apply -no-color -lock-timeout=5m -auto-approve
