@@ -21,7 +21,12 @@ variable "github_repo_id" {
 variable "geo_allowed_countries" {
   type        = list(string)
   description = "ISO 3166-1 alpha-2 codes allowed to reach the CloudFront distribution; everyone else gets 403."
-  default     = ["GB", "US"]
+  default = [
+    "GB", "US", "CA", "MX", "NZ",
+    # EU member states
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE",
+    "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+  ]
 
   validation {
     condition     = length(var.geo_allowed_countries) > 0 && alltrue([for c in var.geo_allowed_countries : can(regex("^[A-Z]{2}$", c))])

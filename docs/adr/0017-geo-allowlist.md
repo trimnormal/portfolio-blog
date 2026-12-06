@@ -1,13 +1,14 @@
 ---
-title: Allow only GB and US viewers at the edge
-summary: The CloudFront distribution uses its built-in geo restriction as an allowlist (GB, US); other countries get 403.
+title: Allow only viewers from a country allowlist at the edge
+summary: The CloudFront distribution uses its built-in geo restriction as an allowlist (GB, US, CA, MX, NZ, EU); other countries get 403.
 status: Proposed
 date: 2026-12-06
 ---
 
 ## Context
 
-The site and family apps are used from the UK and the US. Traffic from elsewhere is almost all
+The site and family apps are used from the UK and the US, with travel and readers in Canada,
+Mexico, New Zealand and the EU. Traffic from elsewhere is almost all
 scanners and bots, which cost WAF evaluations, Lambda invocations and log noise. The Free plan
 allows at most 5 WAF rules ([ADR 0002](./0002-single-cloudfront-distribution-free-plan.md)), and
 3 are already used.
@@ -16,13 +17,13 @@ allows at most 5 WAF rules ([ADR 0002](./0002-single-cloudfront-distribution-fre
 
 `restrictions.geo_restriction` on the distribution (`terraform/cdn.tf`) with
 `restriction_type = "whitelist"` and `locations = var.geo_allowed_countries`, default
-`["GB", "US"]`. Checkov's `CKV_AWS_374` skip is removed.
+GB, US, CA, MX, NZ and the 27 EU member states. Checkov's `CKV_AWS_374` skip is removed.
 
 ## Consequences
 
 - Requests from other countries are refused with CloudFront's 403 before WAF, the CloudFront
   Functions or the API run. The 403 is CloudFront's own page; there is still no 403 error mapping.
-- **Travelling outside GB/US blocks the site, `/app` and the iOS app's API calls.** Add the country
+- **Travelling outside the allowed countries blocks the site, `/app` and the iOS app's API calls.** Add the country
   to `geo_allowed_countries` (a PR, then the approved apply) or use a VPN.
 - Country is from CloudFront's IP database, so VPN and proxy users appear in their exit country,
   and a few IPs are misclassified.

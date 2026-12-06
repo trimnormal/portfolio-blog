@@ -164,8 +164,8 @@ response-headers policies). See [ADR 0005](./adr/0005-strict-csp-no-inline.md).
 **TLS:** viewers need TLS 1.3 (`TLSv1.3_2025`), which gives hybrid post-quantum key exchange
 (X25519MLKEM768) ([ADR 0015](./adr/0015-tls-1-3-only.md)).
 
-**Geo restriction:** the distribution only serves viewers in `geo_allowed_countries` (GB, US by
-default, `terraform/variables.tf`); everyone else gets CloudFront's 403 before WAF or any function
+**Geo restriction:** the distribution only serves viewers in `geo_allowed_countries` (GB, US, CA,
+MX, NZ and the 27 EU member states by default, `terraform/variables.tf`); everyone else gets CloudFront's 403 before WAF or any function
 runs ([ADR 0017](./adr/0017-geo-allowlist.md)). It doesn't cover `auth.<domain>`, the AgentCore
 WebSocket or pre-signed S3 uploads, which all need a session from the gated site anyway.
 
