@@ -28,6 +28,14 @@ State: `s3://zc-portfolio-app-tf-state/portfolio-blog/terraform.tfstate` (versio
 
 The distribution is on the CloudFront flat-rate **Free** plan. That plan only allows managed cache/origin-request policies, so security headers are set in `terraform/cf-functions/viewer-response.js`. It also allows at most 5 WAF rules and requires a WAF web ACL.
 
+## Deploys
+
+Merging to `main` deploys everything:
+- `deploy-site` publishes the site.
+- `terraform` plans infrastructure, agent and API changes, then applies them **after you approve** the `production` deployment in GitHub Actions.
+
+PRs run tests, a site build and Terraform validation, with no AWS access.
+
 ## Deploy manually
 
 ```sh

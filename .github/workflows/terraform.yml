@@ -1,0 +1,103 @@
+name: terraform
+
+# Infrastructure and agent/API code deploys, from main only.
+#   plan  (environment terraform-plan): read-only role, builds the agent zip, terraform plan.
+#   apply (environment production): runs only if plan found changes AND the owner approves the
+#         deployment in GitHub; admin role, re-plans and applies.
+# Public repo = public logs: the account ID is masked, Terraform redacts sensitive values, and no
+# plan file is ever uploaded as an artifact (plans contain secrets).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+      - 'agent/**'
+      - 'api/**'
+      - 'scripts/build-agent.sh'
+      - '.github/workflows/terraform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC -> AWS, no stored keys
+
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    environment: terraform-plan
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: Build agent zip
+        run: scripts/build-agent.sh
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.TF_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - name: Mask the AWS account ID in all later output
+        run: echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
+      - name: terraform init
+        run: terraform -chdir=terraform init -no-color
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform -chdir=terraform plan -no-color -lock-timeout=5m -detailed-exitcode > plan.txt 2>&1
+          code=$?
+          set -e
+          cat plan.txt
+          case $code in
+            0) echo "changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit $code ;;
+          esac
+          {
+            echo "### terraform plan"
+            echo '```'
+            grep -E '^  # |^Plan:|^No changes' plan.txt || true
+            echo '```'
+            [ $code = 2 ] && echo "Approve the **production** deployment to apply."
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f plan.txt
+
+  apply:
+    needs: plan
+    if: needs.plan.outputs.changes == 'true'
+    runs-on: ubuntu-latest
+    environment: production # requires the owner's approval
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: Build agent zip
+        run: scripts/build-agent.sh
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.TF_APPLY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - name: Mask the AWS account ID in all later output
+        run: echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
+      - name: terraform init
+        run: terraform -chdir=terraform init -no-color
+      - name: terraform apply
+        run: terraform -chdir=terraform apply -no-color -lock-timeout=5m -auto-approve

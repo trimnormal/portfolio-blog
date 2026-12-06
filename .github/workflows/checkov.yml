@@ -15,7 +15,7 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Fails the job on any finding. Accepted risks are suppressed in the Terraform
       # with `#checkov:skip=<id>:<reason>` so every exception is reviewed in code.
