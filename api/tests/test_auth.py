@@ -77,6 +77,19 @@ def test_callback_sets_session(cfg):
     cookie = next(c for c in resp.cookies if c.startswith(session.SESSION_COOKIE + "=") and "Max-Age=0" not in c)
     user = session.verify(cookie.split(";")[0].split("=", 1)[1], KEY)
     assert user["sub"] == "user-1" and user["email"] == "zach@example.com"
+    assert "passkey" not in user  # no amr claim: unknown
+
+
+@pytest.mark.parametrize(
+    "amr,expected",
+    [(["swk"], True), (["hwk"], True), (["email_otp"], False), (["pwd", "otp", "mfa"], False), ("swk", None)],
+)
+def test_callback_records_passkey_sign_in(cfg, amr, expected):
+    _, _, params, tx_cookie = _start_login(cfg, "/app/")
+    resp, _ = _callback(cfg, tx_cookie, params["state"], _claims(cfg, amr=amr))
+    cookie = next(c for c in resp.cookies if c.startswith(session.SESSION_COOKIE + "=") and "Max-Age=0" not in c)
+    user = session.verify(cookie.split(";")[0].split("=", 1)[1], KEY)
+    assert user.get("passkey") == expected
 
 
 def test_callback_rejects_state_mismatch(cfg):
@@ -131,6 +144,9 @@ def test_me_requires_session(cfg):
     assert err.value.status == 401
     resp = dispatch(cfg, Request.from_event(make_event("GET", "/api/me", cookies=session_cookie())))
     assert json.loads(resp.body)["email"] == "zach@example.com"
+    assert json.loads(resp.body)["passkey"] is None
+    resp = dispatch(cfg, Request.from_event(make_event("GET", "/api/me", cookies=session_cookie(passkey=True))))
+    assert json.loads(resp.body)["passkey"] is True
 
 
 def test_rejects_requests_not_from_cloudfront(cfg):
