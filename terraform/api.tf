@@ -93,7 +93,7 @@ data "aws_iam_policy_document" "api" {
   }
   statement {
     sid     = "Assistant"
-    actions = ["bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStream"]
+    actions = ["bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStream", "bedrock-agentcore:InvokeAgentRuntime"]
     # Signing a pre-signed URL needs the signer to hold the permission it grants.
     resources = [
       aws_bedrockagentcore_agent_runtime.household.agent_runtime_arn,
@@ -127,7 +127,7 @@ resource "aws_lambda_function" "api" {
   filename         = data.archive_file.api.output_path
   source_code_hash = data.archive_file.api.output_base64sha256
   memory_size      = 256
-  timeout          = 10
+  timeout          = 29 # text chat waits on the household manager (cold session + Claude turn)
 
   environment {
     variables = {
@@ -166,7 +166,7 @@ resource "aws_apigatewayv2_integration" "api" {
   integration_type       = "AWS_PROXY"
   integration_uri        = aws_lambda_function.api.invoke_arn
   payload_format_version = "2.0"
-  timeout_milliseconds   = 10000
+  timeout_milliseconds   = 29000 # HTTP API maximum; CloudFront's origin timeout (30 s) sits just above
 }
 
 resource "aws_apigatewayv2_route" "api" {

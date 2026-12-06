@@ -42,7 +42,9 @@ One CloudFront distribution serves everything, on the **flat-rate Free plan**:
 - `/*` → private S3 bucket (OAC). The `viewer-request` function handles the www→apex 301 and directory index rewrites. The `viewer-response` function sets security headers (HSTS, strict CSP).
 - `/app/*` → the same bucket. The `app-gate` CloudFront Function requires a valid session cookie, otherwise it 302s to `/api/auth/login`.
 - `/api/*` → API Gateway HTTP API → `api/src/familyapi` Lambda → DynamoDB single table (`pk=HOUSEHOLD#family`, `sk=KITCHEN#<uuid>`).
-- `/app/assistant/` → browser opens a WebSocket **directly to AgentCore Runtime** (`agent/`, zip-deployed). Flow:
+- `/app/assistant/` has two modes over one shared transcript:
+  - **Typed messages** go to `POST /api/assistant/message`. The Lambda relays them with SigV4 to the runtime's HTTP entrypoint (`InvokeAgentRuntime`, `handle_text` in `main.py`), and the Claude manager answers in text. There's one AgentCore session per browser chat (`<sub>-chat-<chatId>`), which keeps a short history. The page sends `{"warm": true}` on load so the session starts before the first message (cold start is about 8 s).
+  - **Voice chat** is described below. The browser opens a WebSocket **directly to AgentCore Runtime** (`agent/`, zip-deployed). Flow:
   1. `POST /api/assistant/connect` (`familyapi/assistant.py`) signs a 60 s SigV4 query-string `wss://` URL with botocore. It carries `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket`, an HMAC ticket made with the session key and covered by the SigV4 signature; the runtime allowlists that header.
   2. `household_agent/main.py` verifies the ticket and runs a Strands `BidiAgent` on Nova Sonic.
   3. Nova's single tool, `household_manager`, delegates to a Claude agent (`manager.py`, Bedrock, effort `low`). Its kitchen tools wrap `familyapi.kitchen.KitchenStore`, the same code the HTTP API uses.

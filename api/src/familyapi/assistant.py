@@ -11,7 +11,9 @@ botocore (part of the Lambda runtime).
 
 from __future__ import annotations
 
+import json
 import os
+import urllib.request
 import uuid
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -66,3 +68,77 @@ def connect(cfg: Config, req: Request, credentials: Any = None) -> Response:
         credentials or _credentials(),
     )
     return json_response({"url": url, "expiresIn": URL_TTL_SECONDS})
+
+
+# --- Text chat: POST /api/assistant/message -------------------------------------------------------
+# Typed messages skip the voice model entirely: the Lambda relays them to the same AgentCore
+# runtime's HTTP entrypoint (InvokeAgentRuntime), where the Claude household manager answers in
+# text. One AgentCore session per browser chat keeps a short history for follow-ups.
+
+MAX_TEXT_CHARS = 2000
+INVOKE_TIMEOUT_S = 25
+
+
+def _post(url: str, headers: dict[str, str], body: bytes) -> dict[str, Any]:
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=INVOKE_TIMEOUT_S) as resp:  # noqa: S310 (fixed https host)
+        return json.loads(resp.read() or b"{}")
+
+
+def signed_invoke(runtime_arn: str, region: str, session_id: str, extra_headers: dict[str, str],
+                  payload: dict[str, Any], credentials: Any) -> dict[str, Any]:
+    from botocore.auth import SigV4Auth
+    from botocore.awsrequest import AWSRequest
+
+    host = f"bedrock-agentcore.{region}.amazonaws.com"
+    url = f"https://{host}/runtimes/{quote(runtime_arn, safe='')}/invocations?qualifier=DEFAULT"
+    body = json.dumps(payload).encode()
+    request = AWSRequest(method="POST", url=url, data=body, headers={
+        "host": host,
+        "content-type": "application/json",
+        "accept": "application/json",
+        SESSION_PARAM: session_id,
+        **extra_headers,
+    })
+    SigV4Auth(credentials, "bedrock-agentcore", region).add_auth(request)
+    return _post(url, dict(request.headers.items()), body)
+
+
+def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
+    assert req.user is not None
+    runtime_arn = os.environ.get("AGENT_RUNTIME_ARN", "")
+    if not runtime_arn:
+        raise HttpError(503, "Assistant is not configured")
+
+    data = req.json()
+    if not isinstance(data, dict):
+        raise HttpError(400, "Expected a JSON object")
+    try:
+        chat = uuid.UUID(str(data.get("chatId"))).hex
+    except ValueError as exc:
+        raise HttpError(400, "chatId must be a UUID") from exc
+    warm = data.get("warm") is True  # page opened: start the chat's session ahead of the first message
+    text = data.get("text")
+    if not warm:
+        if not isinstance(text, str) or not text.strip():
+            raise HttpError(400, "text is required")
+        if len(text) > MAX_TEXT_CHARS:
+            raise HttpError(400, f"text must be at most {MAX_TEXT_CHARS} characters")
+
+    session_id = f"{req.user['sub']}-chat-{chat}"  # per user and chat; 33+ chars
+    ticket = session.sign(
+        {"sub": req.user["sub"], "name": req.user.get("name") or "", "conv": session_id},
+        cfg.session_key,
+        TICKET_TTL_SECONDS,
+    )
+    try:
+        result = signed_invoke(runtime_arn, cfg.region, session_id, {TICKET_PARAM: ticket},
+                               {"warm": True} if warm else {"text": text.strip()}, credentials or _credentials())
+    except (OSError, ValueError) as exc:  # network, HTTP error, bad JSON
+        print(json.dumps({"level": "error", "event": "assistant_invoke_failed", "error": type(exc).__name__}))
+        raise HttpError(502, "The assistant didn't answer. Please try again.") from exc
+    if warm and result.get("warm") is True:
+        return json_response({"warm": True})
+    if "reply" not in result:
+        raise HttpError(502, result.get("error") or "The assistant didn't answer. Please try again.")
+    return json_response({"reply": result["reply"]})

@@ -22,9 +22,15 @@ from strands import Agent, tool
 MANAGER_MODEL_ID = os.environ.get("MANAGER_MODEL_ID", "us.anthropic.claude-opus-4-6-v1")
 MANAGER_EFFORT = os.environ.get("MANAGER_EFFORT", "low")  # voice turns want speed; raise if quality lags
 
+CHANNELS = {
+    "voice": ("You get requests relayed from a voice assistant; your reply is read aloud, so answer in one to\n"
+              "three short plain sentences with no lists, markdown or IDs."),
+    "text": ("The family member is typing to you in a chat. Reply in plain text: short and direct, a few\n"
+             "sentences at most; a simple dash list is fine for several items. No markdown, no IDs."),
+}
+
 SYSTEM_PROMPT = """You manage a family's household data. You are acting for {name}. Today is {today}.
-You get requests relayed from a voice assistant; your reply is read aloud, so answer in one to
-three short plain sentences with no lists, markdown or IDs.
+{channel}
 
 Kitchen inventory: use the kitchen tools; never guess what's in stock. Locations are {locations}.
 Match items by name loosely ("milk" matches "whole milk"). For "we used / finished X", lower the
@@ -112,7 +118,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
 class HouseholdManager:
     """One per voice conversation."""
 
-    def __init__(self, store: KitchenStore, caller_name: str, model: Any = None) -> None:
+    def __init__(self, store: KitchenStore, caller_name: str, model: Any = None, channel: str = "voice") -> None:
         if model is None:
             from strands.models.bedrock import BedrockModel
 
@@ -126,10 +132,13 @@ class HouseholdManager:
             model=model,
             tools=kitchen_tools(store, caller_name),
             system_prompt=SYSTEM_PROMPT.format(name=caller_name, today=dt.date.today().isoformat(),
-                                               locations=", ".join(LOCATIONS)),
+                                               locations=", ".join(LOCATIONS), channel=CHANNELS[channel]),
             callback_handler=None,
         )
 
     async def ask(self, request: str) -> str:
         result = await self.agent.invoke_async(request)
         return str(result).strip() or "Done."
+
+    def ask_sync(self, request: str) -> str:
+        return str(self.agent(request)).strip() or "Done."

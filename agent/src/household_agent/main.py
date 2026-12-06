@@ -68,7 +68,7 @@ def kitchen_table():
 
 
 def build_voice_agent(caller: ticket.Caller) -> BidiAgent:
-    manager = HouseholdManager(KitchenStore(kitchen_table()), caller.name)
+    manager = HouseholdManager(KitchenStore(kitchen_table()), caller.name, channel="voice")
     model = BedrockNovaSonicModel(
         model_id=VOICE_MODEL_ID,
         voice=VOICE_ID,
@@ -80,6 +80,60 @@ def build_voice_agent(caller: ticket.Caller) -> BidiAgent:
         system_prompt=SYSTEM_PROMPT.format(name=caller.name),
     )
 
+
+# --- Text chat: HTTP invocations (POST /invocations), relayed by the API Lambda -------------------
+
+MAX_TEXT_CHARS = 2000
+_TEXT_CHATS: dict[str, tuple[HouseholdManager, float]] = {}
+TEXT_CHAT_TTL_S = 30 * 60
+TEXT_CHAT_MAX = 50
+
+
+def _header(context, name: str) -> str | None:
+    headers = getattr(context, "request_headers", None) or {}
+    return next((v for k, v in headers.items() if k.lower() == name), None)
+
+
+def _text_manager(session_id: str, caller: ticket.Caller) -> HouseholdManager:
+    """One manager (and so one short conversation history) per text chat session."""
+    now = time.monotonic()
+    for sid, (_, used) in list(_TEXT_CHATS.items()):
+        if now - used > TEXT_CHAT_TTL_S:
+            del _TEXT_CHATS[sid]
+    if session_id not in _TEXT_CHATS and len(_TEXT_CHATS) >= TEXT_CHAT_MAX:
+        del _TEXT_CHATS[min(_TEXT_CHATS, key=lambda sid: _TEXT_CHATS[sid][1])]
+    manager = _TEXT_CHATS.get(session_id, (None, 0.0))[0]
+    if manager is None:
+        manager = HouseholdManager(KitchenStore(kitchen_table()), caller.name, channel="text")
+    _TEXT_CHATS[session_id] = (manager, now)
+    return manager
+
+
+def handle_text(payload, context, make_manager=_text_manager) -> dict:
+    caller = ticket.verify(_header(context, ticket.TICKET_HEADER))
+    session_id = getattr(context, "session_id", None)
+    # The ticket names the session it was issued for; refuse it anywhere else.
+    if caller is None or not session_id or caller.conversation_id != session_id:
+        return {"error": "unauthorized"}
+    if isinstance(payload, dict) and payload.get("warm") is True:
+        return {"warm": True}  # page opened: the session (microVM) is now started; no model call
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return {"error": "text is required"}
+    try:
+        reply = make_manager(session_id, caller).ask_sync(text.strip()[:MAX_TEXT_CHARS])
+    except Exception:
+        logger.exception("text chat failed")
+        return {"error": "The household manager is unavailable right now."}
+    return {"reply": reply}
+
+
+@app.entrypoint
+def text_chat(payload, context):
+    return handle_text(payload, context)
+
+
+# --- Voice chat: WebSocket /ws ---------------------------------------------------------------------
 
 class Activity:
     """Tracks the audio stream and conversation activity for one connection.

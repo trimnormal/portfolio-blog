@@ -62,3 +62,80 @@ def test_each_connect_gets_a_new_conversation(cfg, configured):
     urls = [json.loads(connect(cfg, cookies=session_cookie()).body)["url"] for _ in range(2)]
     convs = {parse_qs(urlparse(u).query)[assistant.SESSION_PARAM][0] for u in urls}
     assert len(convs) == 2
+
+
+# --- POST /api/assistant/message ---------------------------------------------------------------
+
+CHAT = "6f1c2d3e-4b5a-4c6d-8e7f-0123456789ab"
+
+
+def message(cfg, body, cookies=None):
+    event = make_event("POST", "/api/assistant/message", cookies=cookies, headers=ORIGIN, body=body)
+    return dispatch(cfg, Request.from_event(event))
+
+
+@pytest.fixture
+def sent(monkeypatch, configured):
+    calls = []
+
+    def fake_post(url, headers, body):
+        calls.append((url, {k.lower(): v for k, v in headers.items()}, body))
+        return {"reply": "You have three potatoes."}
+
+    monkeypatch.setattr(assistant, "_post", fake_post)
+    return calls
+
+
+def test_message_relays_signed_request_with_session_bound_ticket(cfg, sent):
+    import json
+    resp = message(cfg, {"text": "  what's in the pantry? ", "chatId": CHAT}, cookies=session_cookie(name="Zach"))
+    assert json.loads(resp.body) == {"reply": "You have three potatoes."}
+    url, headers, body = sent[0]
+    assert url == f"https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/{assistant.quote(ARN, safe='')}/invocations?qualifier=DEFAULT"
+    assert headers["authorization"].startswith("AWS4-HMAC-SHA256 ") and headers["x-amz-security-token"] == "token"
+    sid = headers[assistant.SESSION_PARAM.lower()]
+    assert sid == "user-1-chat-" + CHAT.replace("-", "") and len(sid) >= 33
+    claims = session.verify(headers[assistant.TICKET_PARAM.lower()], KEY)
+    assert claims["conv"] == sid and claims["name"] == "Zach"
+    assert json.loads(body) == {"text": "what's in the pantry?"}
+
+
+@pytest.mark.parametrize("body,status", [
+    ({"chatId": CHAT}, 400),
+    ({"text": "   ", "chatId": CHAT}, 400),
+    ({"text": "x" * 2001, "chatId": CHAT}, 400),
+    ({"text": "hi", "chatId": "not-a-uuid"}, 400),
+    ({"text": "hi"}, 400),
+])
+def test_message_validation(cfg, sent, body, status):
+    with pytest.raises(HttpError) as err:
+        message(cfg, body, cookies=session_cookie())
+    assert err.value.status == status and sent == []
+
+
+def test_message_requires_session(cfg, sent):
+    with pytest.raises(HttpError) as err:
+        message(cfg, {"text": "hi", "chatId": CHAT})
+    assert err.value.status == 401
+
+
+def test_message_agent_errors_are_502(cfg, monkeypatch, configured):
+    monkeypatch.setattr(assistant, "_post", lambda *a: {"error": "unauthorized"})
+    with pytest.raises(HttpError) as err:
+        message(cfg, {"text": "hi", "chatId": CHAT}, cookies=session_cookie())
+    assert err.value.status == 502
+
+    def boom(*a):
+        raise OSError("timed out")
+    monkeypatch.setattr(assistant, "_post", boom)
+    with pytest.raises(HttpError) as err:
+        message(cfg, {"text": "hi", "chatId": CHAT}, cookies=session_cookie())
+    assert err.value.status == 502
+
+
+def test_message_warm_up_relays_without_text(cfg, monkeypatch, configured):
+    import json
+    seen = []
+    monkeypatch.setattr(assistant, "_post", lambda url, headers, body: seen.append(json.loads(body)) or {"warm": True})
+    resp = message(cfg, {"warm": True, "chatId": CHAT}, cookies=session_cookie())
+    assert json.loads(resp.body) == {"warm": True} and seen == [{"warm": True}]

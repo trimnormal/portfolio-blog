@@ -52,6 +52,7 @@ ROUTES = [
     Route("POST", re.compile(r"/api/auth/logout"), auth.logout, auth=False),
     Route("GET", re.compile(r"/api/me"), auth.me),
     Route("POST", re.compile(r"/api/assistant/connect"), assistant.connect),
+    Route("POST", re.compile(r"/api/assistant/message"), assistant.message),
     Route("GET", re.compile(r"/api/kitchen/items"), _with_table(kitchen.list_items)),
     Route("POST", re.compile(r"/api/kitchen/items"), _with_table(kitchen.create_item)),
     Route("PUT", re.compile(ITEM), _with_table(kitchen.update_item)),

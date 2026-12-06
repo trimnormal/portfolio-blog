@@ -1,63 +1,110 @@
-// Household assistant page: talk or type to the agent on AgentCore Runtime.
+// Household assistant page. Two ways in, one shared transcript:
 //
-// 1. POST /api/assistant/connect (session cookie) -> short-lived pre-signed wss:// URL.
-// 2. Microphone -> capture worklet -> 16 kHz PCM16 frames -> {"type":"audio"} over the socket.
-// 3. Agent frames: audio (24 kHz PCM16) -> playback worklet; transcripts; tool activity; barge-in.
-// Rendering uses textContent only (CSP + no HTML injection from transcripts).
+//  Type  -> POST /api/assistant/message (text in, text out). No audio, no live session. The page
+//           warms the chat's session up when it opens, so the first reply isn't slow.
+//  Voice -> "Start voice chat": POST /api/assistant/connect -> pre-signed wss:// URL -> live
+//           conversation with the voice model (mic -> 16 kHz PCM16, 24 kHz speech back).
+//
+// Rendering uses textContent only (CSP, and no HTML injection from transcripts or replies).
 import { api } from './common.js';
 
 const PLAYBACK_RATE = 24000;
-const SPEAKING_TAIL_MS = 400; // keep the mic gated briefly after playback drains (room echo)
+const SPEAKING_TAIL_MS = 400; // keep the mic gated briefly after the assistant stops (room echo)
 
 const el = (id) => document.getElementById(id);
-const startBtn = el('start-btn');
-const muteBtn = el('mute-btn');
-const endBtn = el('end-btn');
-const headphones = el('headphones');
-const statusEl = el('status');
 const transcriptEl = el('transcript');
+const emptyNote = el('empty-note');
 const textForm = el('text-form');
 const textInput = el('text-input');
+const sendBtn = el('send-btn');
+const voiceStart = el('voice-start');
+const voiceLive = el('voice-live');
+const voiceState = el('voice-state');
+const voiceMute = el('voice-mute');
+const voiceEnd = el('voice-end');
+const voiceNote = el('voice-note');
+const bargeIn = el('barge-in');
+
+const chatId = crypto.randomUUID(); // one text chat per page load (short memory for follow-ups)
+
+// --- Transcript ------------------------------------------------------------------------------
+
+const voiceLines = new Map(); // voice transcript content id -> line
+
+function addLine(role, { voice = false, pending = false } = {}) {
+  if (emptyNote) emptyNote.remove();
+  const p = document.createElement('p');
+  p.className = `line ${role}${pending ? ' pending' : ''}`;
+  const who = document.createElement('strong');
+  who.textContent = (role === 'user' ? 'You' : 'Assistant') + (voice ? ' (voice)' : '') + ': ';
+  const text = document.createElement('span');
+  p.append(who, text);
+  transcriptEl.append(p);
+  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  return p;
+}
+
+function setLineText(p, text, { append = false, pending = false } = {}) {
+  const span = p.querySelector('span');
+  span.textContent = append ? span.textContent + text : text;
+  p.classList.toggle('pending', pending);
+  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+}
+
+// --- Text chat -------------------------------------------------------------------------------
+
+api('POST', '/api/assistant/message', { warm: true, chatId }).catch(() => {}); // best effort
+
+textForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = textInput.value.trim();
+  if (!text) return;
+  setLineText(addLine('user'), text);
+  const reply = addLine('assistant', { pending: true });
+  setLineText(reply, 'thinking…', { pending: true });
+  textInput.value = '';
+  textInput.disabled = sendBtn.disabled = true;
+  try {
+    const res = await api('POST', '/api/assistant/message', { text, chatId });
+    setLineText(reply, res.reply);
+  } catch (err) {
+    setLineText(reply, `Sorry, something went wrong (${err.message}). Try again.`);
+  } finally {
+    textInput.disabled = sendBtn.disabled = false;
+    textInput.focus();
+  }
+});
+
+// --- Voice chat ------------------------------------------------------------------------------
 
 let ws = null;
 let captureCtx = null;
 let playbackCtx = null;
-let micStream = null;
 let playbackNode = null;
+let micStream = null;
 let muted = false;
 let speaking = false;
 let speakingUntil = 0;
-let connecting = null;
-const lines = new Map(); // transcript content id -> <p>
+let toolBusy = false;
 
-function setStatus(text) {
-  statusEl.textContent = text;
+function showVoice(on) {
+  voiceStart.hidden = on;
+  voiceLive.hidden = !on;
+  voiceLive.classList.toggle('active', on);
 }
 
-function setConnectedUi(connected) {
-  startBtn.hidden = connected;
-  muteBtn.hidden = !connected || !micStream;
-  endBtn.hidden = !connected;
+function refreshVoiceState() {
+  if (!ws) return;
+  if (speaking) voiceState.textContent = 'Speaking…';
+  else if (toolBusy) voiceState.textContent = 'Checking the household records…';
+  else if (muted) voiceState.textContent = 'Mic muted';
+  else voiceState.textContent = 'Listening…';
 }
 
-function addLine(role, text, id) {
-  let p = id ? lines.get(id) : null;
-  if (!p) {
-    p = document.createElement('p');
-    p.className = `line ${role}`;
-    const who = document.createElement('strong');
-    who.textContent = role === 'user' ? 'You: ' : 'Assistant: ';
-    p.append(who, document.createElement('span'));
-    transcriptEl.append(p);
-    if (id) lines.set(id, p);
-  }
-  return p;
-}
-
-function setLineText(p, text, append) {
-  const span = p.querySelector('span');
-  span.textContent = append ? span.textContent + text : text;
-  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+function micGated() {
+  // Unless the family member opted in to interrupting (headphones), don't let the
+  // assistant hear itself through the speakers.
+  return muted || (!bargeIn.checked && (speaking || performance.now() < speakingUntil));
 }
 
 function b64FromBuffer(buffer) {
@@ -69,13 +116,12 @@ function b64FromBuffer(buffer) {
 
 function float32FromB64Pcm16(b64) {
   const bin = atob(b64);
-  const pcm = new Int16Array(bin.length >> 1);
-  for (let i = 0; i < pcm.length; i++) {
-    const v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
-    pcm[i] = v >= 0x8000 ? v - 0x10000 : v;
+  const out = new Float32Array(bin.length >> 1);
+  for (let i = 0; i < out.length; i++) {
+    let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+    if (v >= 0x8000) v -= 0x10000;
+    out[i] = v / 0x8000;
   }
-  const out = new Float32Array(pcm.length);
-  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 0x8000;
   return out;
 }
 
@@ -83,140 +129,110 @@ function send(msg) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-function micGated() {
-  // Without headphones, don't let the assistant hear itself through the speakers.
-  return muted || (!headphones.checked && (speaking || performance.now() < speakingUntil));
-}
-
-async function setUpAudio(withMic) {
-  // Both contexts are created inside the click handler (required on iOS).
+async function setUpAudio() {
+  // Created inside the click handler (required on iOS).
   playbackCtx = new AudioContext({ sampleRate: PLAYBACK_RATE });
   await playbackCtx.audioWorklet.addModule('/js/app/pcm-playback-worklet.js');
   playbackNode = new AudioWorkletNode(playbackCtx, 'pcm-playback', { outputChannelCount: [1] });
   playbackNode.connect(playbackCtx.destination);
   playbackNode.port.onmessage = (e) => {
     speaking = e.data.playing;
-    if (!speaking) speakingUntil = performance.now() + SPEAKING_TAIL_MS;
-    if (ws && ws.readyState === WebSocket.OPEN) setStatus(speaking ? 'Speaking…' : (micStream ? 'Listening…' : 'Ready.'));
+    if (speaking) toolBusy = false;
+    else speakingUntil = performance.now() + SPEAKING_TAIL_MS;
+    refreshVoiceState();
   };
 
-  if (!withMic) return;
   micStream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
   captureCtx = new AudioContext();
   await captureCtx.audioWorklet.addModule('/js/app/pcm-capture-worklet.js');
-  const source = captureCtx.createMediaStreamSource(micStream);
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
+    // While gated nothing is sent; the agent feeds the voice model silence instead.
     if (!micGated()) send({ type: 'audio', data: b64FromBuffer(e.data) });
-    // While gated we send nothing; the agent feeds Nova silence so turn-taking still works.
   };
-  source.connect(capture);
+  captureCtx.createMediaStreamSource(micStream).connect(capture);
 }
 
-function handleFrame(msg) {
+function handleVoiceFrame(msg) {
   switch (msg.type) {
     case 'audio':
       playbackNode.port.postMessage(float32FromB64Pcm16(msg.data).buffer);
       break;
     case 'transcript': {
-      const p = addLine(msg.role, '', msg.id);
-      setLineText(p, msg.text, !msg.final);
+      let line = voiceLines.get(msg.id);
+      if (!line) {
+        line = addLine(msg.role, { voice: true });
+        voiceLines.set(msg.id, line);
+      }
+      setLineText(line, msg.text, { append: !msg.final });
       break;
     }
     case 'tool':
-      setStatus('Checking the household records…');
+      toolBusy = true;
+      refreshVoiceState();
       break;
     case 'interrupted':
       playbackNode.port.postMessage({ type: 'clear' });
       break;
     case 'status':
-      setStatus(msg.text);
+      voiceNote.textContent = msg.text;
       break;
     case 'error':
-      setStatus(`Problem: ${msg.text}`);
+      voiceNote.textContent = `Problem: ${msg.text}`;
       break;
   }
 }
 
-async function connect(withMic) {
-  if (connecting) return connecting;
-  connecting = (async () => {
-    setStatus('Connecting…');
-    try {
-      await setUpAudio(withMic);
-    } catch (err) {
-      if (withMic) {
-        setStatus('Microphone unavailable; you can still type.');
-        micStream = null;
-      } else {
-        throw err;
-      }
-    }
+function stopVoice(note) {
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  for (const ctx of [captureCtx, playbackCtx]) if (ctx && ctx.state !== 'closed') ctx.close();
+  micStream = captureCtx = playbackCtx = playbackNode = null;
+  const socket = ws;
+  ws = null;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'stop' }));
+    socket.close();
+  }
+  speaking = toolBusy = muted = false;
+  voiceMute.textContent = 'Mute mic';
+  showVoice(false);
+  if (note !== undefined) voiceNote.textContent = note;
+}
+
+voiceStart.addEventListener('click', async () => {
+  voiceNote.textContent = '';
+  showVoice(true);
+  voiceState.textContent = 'Connecting…';
+  try {
+    await setUpAudio();
+  } catch {
+    stopVoice('Voice chat needs microphone access. You can still type.');
+    return;
+  }
+  try {
     const { url } = await api('POST', '/api/assistant/connect');
     await new Promise((resolve, reject) => {
       ws = new WebSocket(url);
       ws.onopen = resolve;
-      ws.onerror = () => reject(new Error('Could not reach the assistant'));
-      ws.onmessage = (e) => handleFrame(JSON.parse(e.data));
+      ws.onerror = () => reject(new Error('could not reach the assistant'));
+      ws.onmessage = (e) => handleVoiceFrame(JSON.parse(e.data));
       ws.onclose = () => {
-        teardown();
-        setStatus('Conversation ended.');
+        if (ws) stopVoice(voiceNote.textContent || 'Voice chat ended.');
       };
     });
-    setConnectedUi(true);
-    setStatus(micStream ? 'Listening… go ahead and talk.' : 'Ready. Type a message.');
-  })();
-  try {
-    await connecting;
+    refreshVoiceState();
   } catch (err) {
-    teardown();
-    setStatus(`Could not start: ${err.message}`);
-  } finally {
-    connecting = null;
+    stopVoice(`Couldn't start voice chat: ${err.message}.`);
   }
-}
+});
 
-function teardown() {
-  if (micStream) micStream.getTracks().forEach((t) => t.stop());
-  for (const ctx of [captureCtx, playbackCtx]) if (ctx && ctx.state !== 'closed') ctx.close();
-  micStream = captureCtx = playbackCtx = playbackNode = null;
-  speaking = false;
-  muted = false;
-  muteBtn.textContent = 'Mute mic';
-  if (ws && ws.readyState === WebSocket.OPEN) ws.close();
-  ws = null;
-  setConnectedUi(false);
-}
-
-startBtn.addEventListener('click', () => connect(true));
-
-muteBtn.addEventListener('click', () => {
+voiceMute.addEventListener('click', () => {
   muted = !muted;
-  muteBtn.textContent = muted ? 'Unmute mic' : 'Mute mic';
-  setStatus(muted ? 'Mic muted. You can still type.' : 'Listening…');
+  voiceMute.textContent = muted ? 'Unmute mic' : 'Mute mic';
+  refreshVoiceState();
 });
 
-endBtn.addEventListener('click', () => {
-  send({ type: 'stop' });
-  teardown();
-  setStatus('Conversation ended.');
-});
-
-textForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const text = textInput.value.trim();
-  if (!text) return;
-  if (!ws) await connect(false); // typing alone doesn't need the microphone
-  if (!ws) return;
-  setLineText(addLine('user', ''), text, false);
-  send({ type: 'text', text });
-  textInput.value = '';
-  setStatus('Thinking…');
-});
-
-window.addEventListener('pagehide', () => {
-  send({ type: 'stop' });
-  teardown();
-});
+voiceEnd.addEventListener('click', () => stopVoice('Voice chat ended.'));
+window.addEventListener('pagehide', () => stopVoice());
