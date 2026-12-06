@@ -1,0 +1,69 @@
+name: ci
+
+# Tests and static checks. No AWS access: PR code never gets credentials (Terraform state holds
+# secrets, and this repo's logs are public).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7 # tests/test_edge_compat.py runs the CloudFront function in Node
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
+      - name: API tests
+        working-directory: api
+        run: uv run --group dev pytest -q
+
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
+      - name: Agent tests
+        working-directory: agent
+        run: uv run pytest -q
+
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build site
+        working-directory: site
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: No inline scripts or styles (strict CSP)
+        working-directory: site
+        run: |
+          if grep -rlE '<script>|<script type="module">|<style|style="' dist --include='*.html'; then
+            echo "::error::inline script/style found; the CSP would block it"; exit 1
+          fi
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3" # keep in sync with .terraform-version
+      - name: fmt
+        run: terraform -chdir=terraform fmt -check -recursive
+      - name: validate (no backend, no credentials)
+        run: |
+          # agent.tf hashes build/agent.zip; validate only checks config, so an empty stand-in will do.
+          mkdir -p build && touch build/agent.zip
+          terraform -chdir=terraform init -backend=false -input=false
+          terraform -chdir=terraform validate

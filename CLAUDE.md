@@ -27,13 +27,26 @@ scripts/build-agent.sh            # REQUIRED before terraform: produces build/ag
 cd terraform && terraform plan
 uvx checkov -d terraform --framework terraform --quiet --compact   # CI fails on any finding
 
-# Deploys
-scripts/deploy-site.sh            # build + s3 sync --delete + CloudFront invalidation
-cd terraform && terraform apply   # the ONLY way Lambda/API code is deployed
+# Deploys: normally just merge to main (see CI below)
+scripts/deploy-site.sh            # manual site deploy: build + s3 sync --delete + CloudFront invalidation
+cd terraform && terraform apply   # bootstrap/emergency only; CI applies Terraform from main
 scripts/add-family-member.sh email "Name"   # Cognito user + SES recipient verification
 ```
 
-CI: `deploy-site` runs on pushes to `main` that touch `site/**` (or manual dispatch). `checkov` runs on `terraform/**` changes. Nothing in CI runs Terraform.
+CI (`.github/workflows/`):
+- **`ci.yml`** runs on every PR and on `main`: API and agent tests, a site build with an inline-CSP check, and `terraform fmt`/`validate`. It has **no AWS credentials**; PR code must never get them, because the state holds secrets and the logs are public.
+- **`terraform.yml`** runs on `main` for `terraform/`, `agent/`, `api/` and `scripts/build-agent.sh`:
+  - The **plan** job runs in environment `terraform-plan` with role `github-terraform-plan`: `ReadOnlyAccess` plus the state lock, and **explicit denies on household data** (photos, DynamoDB items, Cognito users).
+  - If the plan has changes, the **apply** job waits for **your approval** in environment `production`, then applies with `github-terraform-apply` (admin).
+  - Both roles trust only `repo:<owner>@<id>/<repo>@<id>:environment:<name>`.
+  - The account ID is masked in the logs, and plans are never uploaded as artifacts.
+- **`deploy-site.yml`** runs on `main` for `site/**`. **`checkov.yml`** runs on `terraform/**`.
+- **`main` is protected, admins included:**
+  - Changes land through PRs only (0 approvals needed).
+  - The `ci` checks `api`, `agent`, `site` and `terraform` must pass, and the branch must be up to date with `main`.
+  - No force-pushes or deletion.
+  - Push to a branch and open a PR. Never push to `main`.
+- Role ARNs and other deploy settings are Actions **secrets** (`TF_PLAN_ROLE_ARN`, `TF_APPLY_ROLE_ARN`, …), so they're masked in logs.
 
 ## Architecture
 
@@ -82,7 +95,7 @@ The Lambda does the OAuth code + PKCE exchange server-side, using the client sec
 - **TLS 1.3 only** (`TLSv1.3_2025`), so connections get hybrid post-quantum key exchange.
 - **`deploy-site.sh` mirrors `dist/` with `--delete`**. It refuses to deploy if key outputs are missing. Deploying a branch without `/app` pages deletes them from the live site.
 - **In Astro layouts, read files with `process.cwd()`**, not `import.meta.url`. The latter points into the bundle at build time and once broke a deploy.
-- **Terraform state is shared** (`s3://zc-portfolio-app-tf-state/portfolio-blog/terraform.tfstate`). Planning from a branch that lacks resources shows them as destroys. Plan and apply from up-to-date `main`.
+- **Terraform state is shared** (`s3://zc-portfolio-app-tf-state/portfolio-blog/terraform.tfstate`). Planning from a branch that lacks resources shows them as destroys. CI applies only from `main`. Locally, plan from up-to-date `main`, and don't apply from feature branches.
 - **GitHub OIDC trust is pinned to immutable IDs** (`github_owner_id` / `github_repo_id` in `terraform.tfvars`). Recreating the repo changes the repo ID.
 - **SES is in sandbox mode**: Cognito can only email verified addresses. `add-family-member.sh` triggers that verification.
 - **Nova Sonic only ends a turn while audio is streaming.** The agent feeds it silence whenever the browser isn't sending mic audio, which is what makes typed input work. An idle watchdog ends quiet conversations (`IDLE_TIMEOUT_S`) so open tabs stop billing.

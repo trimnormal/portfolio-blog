@@ -19,6 +19,10 @@ cp -R "$ROOT/api/src/familyapi" "$OUT/"
 cp agent_main.py "$OUT/"
 
 find "$OUT" -name __pycache__ -prune -exec rm -rf {} +
+# Console scripts embed the build machine's interpreter path (differs per machine/venv, useless on
+# AgentCore, which runs agent_main.py), and RECORD files hash them: drop both for reproducible zips.
+rm -rf "$OUT/bin"
+find "$OUT" -path '*.dist-info/RECORD' -delete
 # AgentCore needs 644 files / 755 dirs; fixed mtimes keep the zip byte-identical across builds.
 find "$OUT" -type d -exec chmod 755 {} +
 find "$OUT" -type f -exec chmod 644 {} +
@@ -26,3 +30,4 @@ find "$OUT" -exec touch -h -t 202001010000 {} +
 (cd "$OUT" && find . -type f | LC_ALL=C sort | zip -q -X -D "$ROOT/build/agent.zip" -@)
 
 echo "build/agent.zip: $(du -h "$ROOT/build/agent.zip" | cut -f1) zipped, $(du -sh "$OUT" | cut -f1) unpacked"
+echo "sha256: $(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$ROOT/build/agent.zip")"
