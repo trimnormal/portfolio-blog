@@ -12,9 +12,10 @@ from __future__ import annotations
 import hmac
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from typing import Any, Callable
+from typing import Any
 
 from . import assistant, auth, kitchen, session
 from .config import Config, load
@@ -94,6 +95,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         print(json.dumps({"level": "error", "method": req.method, "path": req.path}))
         raise
     # Access log without cookies, tokens or bodies.
-    print(json.dumps({"method": req.method, "path": req.path, "status": resp.status,
-                      "user": (req.user or {}).get("sub")}))
+    print(
+        json.dumps({"method": req.method, "path": req.path, "status": resp.status, "user": (req.user or {}).get("sub")})
+    )
     return resp.to_event()

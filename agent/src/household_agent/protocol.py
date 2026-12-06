@@ -81,7 +81,13 @@ def to_client_message(event: Any) -> dict[str, Any] | None:
     if isinstance(event, BidiTranscriptDeltaEvent):
         return {"type": "transcript", "role": event.role, "id": event.content_id, "text": event.delta, "final": False}
     if isinstance(event, BidiTranscriptBlockEvent):
-        return {"type": "transcript", "role": event.role, "id": event.content_id, "text": event.transcript, "final": True}
+        return {
+            "type": "transcript",
+            "role": event.role,
+            "id": event.content_id,
+            "text": event.transcript,
+            "final": True,
+        }
     if isinstance(event, BidiBargeInEvent):
         return {"type": "interrupted"}
     if isinstance(event, BidiToolUseBlocksEvent):

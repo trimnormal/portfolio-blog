@@ -4,8 +4,8 @@ import time
 import urllib.parse
 
 import pytest
-
 from conftest import KEY, make_event, session_cookie
+
 from familyapi import auth, session
 from familyapi.handler import dispatch
 from familyapi.web import HttpError, Request
@@ -18,15 +18,23 @@ def _jwt(claims: dict) -> str:
 
 def _claims(cfg, **overrides):
     return {
-        "iss": cfg.issuer, "aud": cfg.client_id, "token_use": "id", "exp": time.time() + 300,
-        "sub": "user-1", "email": "zach@example.com", "name": "Zach", "cognito:groups": ["family"],
+        "iss": cfg.issuer,
+        "aud": cfg.client_id,
+        "token_use": "id",
+        "exp": time.time() + 300,
+        "sub": "user-1",
+        "email": "zach@example.com",
+        "name": "Zach",
+        "cognito:groups": ["family"],
         **overrides,
     }
 
 
 def _start_login(cfg, return_to=None):
-    resp = dispatch(cfg, Request.from_event(make_event("GET", "/api/auth/login",
-                                                       query={"return_to": return_to} if return_to else None)))
+    resp = dispatch(
+        cfg,
+        Request.from_event(make_event("GET", "/api/auth/login", query={"return_to": return_to} if return_to else None)),
+    )
     location = urllib.parse.urlparse(resp.headers["location"])
     params = dict(urllib.parse.parse_qsl(location.query))
     tx_cookie = resp.cookies[0].split(";")[0].split("=", 1)[1]
@@ -34,8 +42,14 @@ def _start_login(cfg, return_to=None):
 
 
 def _callback(cfg, tx_cookie, state, claims):
-    req = Request.from_event(make_event("GET", "/api/auth/callback", query={"code": "c0de", "state": state},
-                                        cookies={session.OAUTH_COOKIE: tx_cookie}))
+    req = Request.from_event(
+        make_event(
+            "GET",
+            "/api/auth/callback",
+            query={"code": "c0de", "state": state},
+            cookies={session.OAUTH_COOKIE: tx_cookie},
+        )
+    )
     seen = {}
 
     def fake_exchange(c, code, verifier):
@@ -79,29 +93,34 @@ def test_callback_requires_family_group(cfg):
     assert not any(c.startswith(session.SESSION_COOKIE) for c in resp.cookies)
 
 
-@pytest.mark.parametrize("bad", [{"aud": "other"}, {"iss": "https://evil"}, {"token_use": "access"},
-                                 {"exp": time.time() - 1}])
+@pytest.mark.parametrize(
+    "bad", [{"aud": "other"}, {"iss": "https://evil"}, {"token_use": "access"}, {"exp": time.time() - 1}]
+)
 def test_callback_rejects_bad_claims(cfg, bad):
     _, _, params, tx_cookie = _start_login(cfg)
     resp, _ = _callback(cfg, tx_cookie, params["state"], _claims(cfg, **bad))
     assert resp.status == 401
 
 
-@pytest.mark.parametrize("value,expected", [
-    ("/app/kitchen/", "/app/kitchen/"),
-    ("https://evil.com/app/", "/app/"),
-    ("//evil.com/app/", "/app/"),
-    ("/app//evil.com", "/app/"),
-    ("/blog/", "/app/"),
-    (None, "/app/"),
-])
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("/app/kitchen/", "/app/kitchen/"),
+        ("https://evil.com/app/", "/app/"),
+        ("//evil.com/app/", "/app/"),
+        ("/app//evil.com", "/app/"),
+        ("/blog/", "/app/"),
+        (None, "/app/"),
+    ],
+)
 def test_safe_return_to(value, expected):
     assert auth.safe_return_to(value) == expected
 
 
 def test_logout_clears_session(cfg):
-    resp = dispatch(cfg, Request.from_event(make_event("POST", "/api/auth/logout",
-                                                       headers={"origin": "https://example.com"})))
+    resp = dispatch(
+        cfg, Request.from_event(make_event("POST", "/api/auth/logout", headers={"origin": "https://example.com"}))
+    )
     assert resp.status == 303 and resp.headers["location"].startswith("https://auth.example.com/logout?")
     assert any(c.startswith(session.SESSION_COOKIE + "=;") and "Max-Age=0" in c for c in resp.cookies)
 
@@ -117,8 +136,9 @@ def test_me_requires_session(cfg):
 def test_rejects_requests_not_from_cloudfront(cfg):
     for verify in (None, "wrong"):
         with pytest.raises(HttpError) as err:
-            dispatch(cfg, Request.from_event(make_event("GET", "/api/me", cookies=session_cookie(),
-                                                        origin_verify=verify)))
+            dispatch(
+                cfg, Request.from_event(make_event("GET", "/api/me", cookies=session_cookie(), origin_verify=verify))
+            )
         assert err.value.status == 403
 
 
@@ -126,8 +146,14 @@ def test_rejects_cross_origin_writes(cfg):
     for origin in (None, "https://evil.com"):
         headers = {"origin": origin} if origin else {}
         with pytest.raises(HttpError) as err:
-            dispatch(cfg, Request.from_event(make_event("POST", "/api/kitchen/items", cookies=session_cookie(),
-                                                        headers=headers, body={"name": "x"})))
+            dispatch(
+                cfg,
+                Request.from_event(
+                    make_event(
+                        "POST", "/api/kitchen/items", cookies=session_cookie(), headers=headers, body={"name": "x"}
+                    )
+                ),
+            )
         assert err.value.status == 403
 
 

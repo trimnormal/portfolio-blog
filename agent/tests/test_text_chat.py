@@ -28,8 +28,10 @@ class FakeManager:
 
 
 def ctx(token, session_id=SID):
-    return SimpleNamespace(session_id=session_id,
-                           request_headers={"X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket": token} if token else {})
+    return SimpleNamespace(
+        session_id=session_id,
+        request_headers={"X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket": token} if token else {},
+    )
 
 
 def token_for(conv=SID, key=KEY):
@@ -43,13 +45,16 @@ def test_valid_ticket_gets_reply_and_text_is_trimmed():
     assert fake.asked == ["what's in the pantry?"] and fake.channel == "typed"
 
 
-@pytest.mark.parametrize("context", [
-    ctx(None),                                   # no ticket
-    ctx("garbage"),                              # not a ticket
-    ctx(token_for(key="someone-elses-key")),     # forged
-    ctx(token_for(conv="user-1-chat-other")),    # issued for a different session
-    ctx(token_for(), session_id=None),           # no session
-])
+@pytest.mark.parametrize(
+    "context",
+    [
+        ctx(None),  # no ticket
+        ctx("garbage"),  # not a ticket
+        ctx(token_for(key="someone-elses-key")),  # forged
+        ctx(token_for(conv="user-1-chat-other")),  # issued for a different session
+        ctx(token_for(), session_id=None),  # no session
+    ],
+)
 def test_refuses_bad_tickets(context):
     fake = FakeManager()
     assert main.handle_text({"text": "hi"}, context, make_manager=lambda sid, c: fake) == {"error": "unauthorized"}
@@ -58,18 +63,24 @@ def test_refuses_bad_tickets(context):
 
 @pytest.mark.parametrize("payload", [{}, {"text": "   "}, {"text": 5}, ["text"]])
 def test_requires_text(payload):
-    assert main.handle_text(payload, ctx(token_for()), make_manager=lambda sid, c: FakeManager()) == {"error": "text is required"}
+    assert main.handle_text(payload, ctx(token_for()), make_manager=lambda sid, c: FakeManager()) == {
+        "error": "text is required"
+    }
 
 
 def test_warm_up_needs_valid_ticket_and_skips_the_model():
     fake = FakeManager()
     assert main.handle_text({"warm": True}, ctx(token_for()), make_manager=lambda sid, c: fake) == {"warm": True}
-    assert main.handle_text({"warm": True}, ctx("garbage"), make_manager=lambda sid, c: fake) == {"error": "unauthorized"}
+    assert main.handle_text({"warm": True}, ctx("garbage"), make_manager=lambda sid, c: fake) == {
+        "error": "unauthorized"
+    }
     assert fake.asked == []
 
 
 def test_manager_failure_is_friendly():
-    out = main.handle_text({"text": "hi"}, ctx(token_for()), make_manager=lambda sid, c: FakeManager(error=RuntimeError("boom")))
+    out = main.handle_text(
+        {"text": "hi"}, ctx(token_for()), make_manager=lambda sid, c: FakeManager(error=RuntimeError("boom"))
+    )
     assert out == {"error": "The household manager is unavailable right now."}
 
 
@@ -77,7 +88,7 @@ def test_voice_tickets_are_bound_to_the_websocket_session():
     good = token_for()
     assert main.caller_for_session(good, SID).conversation_id == SID
     assert main.caller_for_session(good, "user-1-chat-" + "b" * 32) is None  # replayed elsewhere
-    assert main.caller_for_session(good, None) is None                      # no session header
+    assert main.caller_for_session(good, None) is None  # no session header
     assert main.caller_for_session(None, SID) is None
 
 
@@ -93,29 +104,32 @@ def test_typed_and_spoken_share_one_manager_per_session(monkeypatch):
     main._SESSIONS.clear()
     caller = ticket.Caller(sub="user-1", name="Zach", conversation_id=SID)
     first = main.session_manager(SID, caller)
-    assert main.session_manager(SID, caller) is first          # same session -> same manager
+    assert main.session_manager(SID, caller) is first  # same session -> same manager
     assert main.session_manager(SID + "x", caller) is not first
     assert made == ["Zach", "Zach"]
 
 
 def test_recent_exchanges_keeps_only_human_turns():
     from household_agent.manager import HouseholdManager
+
     m = HouseholdManager.__new__(HouseholdManager)
-    m.agent = SimpleNamespace(messages=[
-        {"role": "user", "content": [{"text": "[typed] What's in the pantry?"}]},
-        {"role": "assistant", "content": [{"toolUse": {"toolUseId": "1", "name": "kitchen_list", "input": {}}}]},
-        {"role": "user", "content": [{"toolResult": {"toolUseId": "1", "content": [{"text": "[...]"}]}}]},
-        {"role": "assistant", "content": [{"text": "Just potatoes, 3 of them."}]},
-        {"role": "user", "content": [{"text": "[spoken] thanks"}]},  # unanswered: dropped
-    ])
+    m.agent = SimpleNamespace(
+        messages=[
+            {"role": "user", "content": [{"text": "[typed] What's in the pantry?"}]},
+            {"role": "assistant", "content": [{"toolUse": {"toolUseId": "1", "name": "kitchen_list", "input": {}}}]},
+            {"role": "user", "content": [{"toolResult": {"toolUseId": "1", "content": [{"text": "[...]"}]}}]},
+            {"role": "assistant", "content": [{"text": "Just potatoes, 3 of them."}]},
+            {"role": "user", "content": [{"text": "[spoken] thanks"}]},  # unanswered: dropped
+        ]
+    )
     assert m.recent_exchanges() == [
         {"role": "user", "content": [{"text": "What's in the pantry?"}]},
         {"role": "assistant", "content": [{"text": "Just potatoes, 3 of them."}]},
     ]
 
 
-
 # --- Photos -----------------------------------------------------------------------------------------
+
 
 def jpeg(*segments):
     """SOI + segments + SOS + scan data + EOI."""
@@ -125,6 +139,7 @@ def jpeg(*segments):
 
 def test_strip_app1_removes_exif_and_keeps_the_rest():
     from household_agent.photos import strip_app1
+
     original = jpeg((0xE0, b"JFIF\x00"), (0xE1, b"Exif\x00\x00GPS-SECRET"), (0xDB, b"QT"))
     cleaned = strip_app1(original)
     assert b"GPS-SECRET" not in cleaned and b"JFIF" in cleaned and b"QT" in cleaned
@@ -134,6 +149,7 @@ def test_strip_app1_removes_exif_and_keeps_the_rest():
 @pytest.mark.parametrize("bad", [b"\x89PNG....", b"\xff\xd8\xff\xe1\x00\xff"])
 def test_strip_app1_rejects_non_jpeg(bad):
     from household_agent.photos import PhotoError, strip_app1
+
     with pytest.raises(PhotoError):
         strip_app1(bad)
 
@@ -157,6 +173,7 @@ def test_photo_from_another_session_is_refused(monkeypatch):
 
 def test_view_latest_photo_tool():
     from household_agent.manager import HouseholdManager
+
     m = HouseholdManager.__new__(HouseholdManager)
     m.latest_photo = None
     tool_fn = m._view_latest_photo_tool()._tool_func

@@ -1,9 +1,10 @@
 import json
 from decimal import Decimal
+from typing import ClassVar
 
 import pytest
-
 from conftest import make_event, session_cookie
+
 from familyapi import handler, kitchen
 from familyapi.web import HttpError, Request
 
@@ -11,7 +12,7 @@ ORIGIN = {"origin": "https://example.com"}
 
 
 class ConditionFailed(Exception):
-    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+    response: ClassVar = {"Error": {"Code": "ConditionalCheckFailedException"}}
 
 
 class FakeTable:
@@ -56,8 +57,12 @@ def call(cfg, method, path, body=None):
 
 
 def test_crud_flow(cfg, table):
-    status, milk = call(cfg, "POST", "/api/kitchen/items",
-                        {"name": " Milk ", "quantity": 2, "unit": "L", "location": "fridge", "expires": "2026-12-20"})
+    status, milk = call(
+        cfg,
+        "POST",
+        "/api/kitchen/items",
+        {"name": " Milk ", "quantity": 2, "unit": "L", "location": "fridge", "expires": "2026-12-20"},
+    )
     assert status == 201 and milk["name"] == "Milk" and milk["updatedBy"] == "Zach"
     call(cfg, "POST", "/api/kitchen/items", {"name": "Rice", "quantity": 1.5, "unit": "kg", "location": "pantry"})
 
@@ -66,8 +71,9 @@ def test_crud_flow(cfg, table):
     assert [i["name"] for i in listing["items"]] == ["Rice", "Milk"]  # pantry sorts before fridge
     assert listing["items"][0]["quantity"] == 1.5 and listing["items"][1]["quantity"] == 2
 
-    status, updated = call(cfg, "PUT", f"/api/kitchen/items/{milk['id']}",
-                           {"name": "Milk", "quantity": 1, "location": "fridge"})
+    status, updated = call(
+        cfg, "PUT", f"/api/kitchen/items/{milk['id']}", {"name": "Milk", "quantity": 1, "location": "fridge"}
+    )
     assert status == 200 and updated["quantity"] == 1
 
     status, _ = call(cfg, "DELETE", f"/api/kitchen/items/{milk['id']}")
@@ -94,25 +100,33 @@ def test_requires_session(cfg, table):
 
 
 def test_requires_json_content_type(cfg, table):
-    event = make_event("POST", "/api/kitchen/items", cookies=session_cookie(), body={"name": "x"},
-                       headers={**ORIGIN, "content-type": "text/plain"})
+    event = make_event(
+        "POST",
+        "/api/kitchen/items",
+        cookies=session_cookie(),
+        body={"name": "x"},
+        headers={**ORIGIN, "content-type": "text/plain"},
+    )
     with pytest.raises(HttpError) as err:
         handler.dispatch(cfg, Request.from_event(event))
     assert err.value.status == 415
 
 
-@pytest.mark.parametrize("body,message", [
-    ({}, "name is required"),
-    ({"name": "x" * 101}, "at most 100"),
-    ({"name": "x", "quantity": -1}, "between 0"),
-    ({"name": "x", "quantity": "lots"}, "must be a number"),
-    ({"name": "x", "quantity": True}, "must be a number"),
-    ({"name": "x", "quantity": "NaN"}, "between 0"),
-    ({"name": "x", "location": "garage"}, "location must be"),
-    ({"name": "x", "expires": "next week"}, "YYYY-MM-DD"),
-    ({"name": 5}, "must be text"),
-    (["not", "an", "object"], "JSON object"),
-])
+@pytest.mark.parametrize(
+    "body,message",
+    [
+        ({}, "name is required"),
+        ({"name": "x" * 101}, "at most 100"),
+        ({"name": "x", "quantity": -1}, "between 0"),
+        ({"name": "x", "quantity": "lots"}, "must be a number"),
+        ({"name": "x", "quantity": True}, "must be a number"),
+        ({"name": "x", "quantity": "NaN"}, "between 0"),
+        ({"name": "x", "location": "garage"}, "location must be"),
+        ({"name": "x", "expires": "next week"}, "YYYY-MM-DD"),
+        ({"name": 5}, "must be text"),
+        (["not", "an", "object"], "JSON object"),
+    ],
+)
 def test_validation(body, message):
     with pytest.raises(HttpError) as err:
         kitchen.validate(body)
@@ -121,5 +135,10 @@ def test_validation(body, message):
 
 def test_validate_defaults():
     assert kitchen.validate({"name": "Eggs"}) == {
-        "name": "Eggs", "quantity": Decimal("1"), "unit": "", "location": "pantry", "expires": "", "notes": "",
+        "name": "Eggs",
+        "quantity": Decimal("1"),
+        "unit": "",
+        "location": "pantry",
+        "expires": "",
+        "notes": "",
     }

@@ -21,9 +21,14 @@ def test_name_defaults():
 def test_rejects_bad_tickets():
     good = make({"sub": "u1", "name": "Zach", "conv": "c" * 40})
     flipped = good[:-1] + ("0" if good[-1] != "0" else "1")
-    for bad in (None, "", "garbage", flipped,
-                make({"sub": "u1", "conv": "c" * 40}, key="other-key"),
-                make({"sub": "u1", "conv": "c" * 40}, ttl=-5),
-                make({"name": "no sub", "conv": "c" * 40}),
-                make({"sub": "u1"})):  # no conversation id
+    for bad in (
+        None,
+        "",
+        "garbage",
+        flipped,
+        make({"sub": "u1", "conv": "c" * 40}, key="other-key"),
+        make({"sub": "u1", "conv": "c" * 40}, ttl=-5),
+        make({"name": "no sub", "conv": "c" * 40}),
+        make({"sub": "u1"}),
+    ):  # no conversation id
         assert ticket.verify(bad, KEY) is None

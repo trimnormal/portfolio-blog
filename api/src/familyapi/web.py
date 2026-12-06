@@ -28,7 +28,7 @@ class Request:
     user: dict[str, Any] | None = None
 
     @classmethod
-    def from_event(cls, event: dict[str, Any]) -> "Request":
+    def from_event(cls, event: dict[str, Any]) -> Request:
         http = event.get("requestContext", {}).get("http", {})
         cookies: dict[str, str] = {}
         for raw in event.get("cookies") or []:

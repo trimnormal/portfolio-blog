@@ -19,8 +19,8 @@ import uuid
 import wave
 
 import websockets
-
 from familyapi import session
+
 from household_agent.ticket import TICKET_HEADER
 
 FRAME_BYTES = 1280  # 40 ms of 16 kHz PCM16
@@ -44,6 +44,7 @@ async def main() -> None:
     audio_out = bytearray()
     rate = 24000
     async with websockets.connect(args.url, additional_headers=headers, max_size=None) as ws:
+
         async def reader():
             nonlocal rate
             async for raw in ws:
@@ -61,10 +62,14 @@ async def main() -> None:
             await ws.send(json.dumps({"type": "text", "text": args.text}))
         if args.wav:
             with wave.open(args.wav) as w:
-                assert w.getframerate() == 16000 and w.getnchannels() == 1 and w.getsampwidth() == 2, "need 16k mono PCM16"
+                assert w.getframerate() == 16000 and w.getnchannels() == 1 and w.getsampwidth() == 2, (
+                    "need 16k mono PCM16"
+                )
                 pcm = w.readframes(w.getnframes())
             for i in range(0, len(pcm), FRAME_BYTES):
-                await ws.send(json.dumps({"type": "audio", "data": base64.b64encode(pcm[i:i + FRAME_BYTES]).decode()}))
+                await ws.send(
+                    json.dumps({"type": "audio", "data": base64.b64encode(pcm[i : i + FRAME_BYTES]).decode()})
+                )
                 await asyncio.sleep(0.04)  # real time
             silence = base64.b64encode(bytes(FRAME_BYTES)).decode()
             for _ in range(50):  # 2 s of silence so Nova detects end of turn
@@ -78,7 +83,10 @@ async def main() -> None:
 
     if audio_out:
         with wave.open("reply.wav", "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(bytes(audio_out))
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(bytes(audio_out))
         print(f"wrote reply.wav ({len(audio_out) / 2 / rate:.1f}s at {rate} Hz)")
 
 
