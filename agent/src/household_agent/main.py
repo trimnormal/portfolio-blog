@@ -76,7 +76,7 @@ def kitchen_table():
 def build_voice_agent(caller: ticket.Caller, manager: HouseholdManager) -> BidiAgent:
     model = BedrockNovaSonicModel(
         model_id=VOICE_MODEL_ID,
-        voice=VOICE_ID,
+        voice=caller.voice or VOICE_ID,
         audio={"input": {"sample_rate": 16000}, "output": {"sample_rate": OUTPUT_SAMPLE_RATE}},
     )
     return BidiAgent(

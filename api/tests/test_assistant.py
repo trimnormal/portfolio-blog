@@ -21,8 +21,9 @@ def configured(monkeypatch):
 CHAT_ID = "0b7a9c1e-2d3f-4a5b-9c6d-7e8f90a1b2c3"
 
 
-def connect(cfg, cookies=None, headers=ORIGIN, chat_id=CHAT_ID):
-    event = make_event("POST", "/api/assistant/connect", cookies=cookies, headers=headers, body={"chatId": chat_id})
+def connect(cfg, cookies=None, headers=ORIGIN, chat_id=CHAT_ID, **extra):
+    body = {"chatId": chat_id, **extra}
+    event = make_event("POST", "/api/assistant/connect", cookies=cookies, headers=headers, body=body)
     return dispatch(cfg, Request.from_event(event))
 
 
@@ -71,6 +72,26 @@ def test_voice_joins_the_pages_chat_session(cfg, configured):
 
     other = "1c8b0d2f-3e4a-4b6c-8d7e-9f0a1b2c3d4e"
     assert sid(CHAT_ID) == sid(CHAT_ID) != sid(other)
+
+
+def _ticket(resp):
+    import json
+
+    url = json.loads(resp.body)["url"]
+    return session.verify(parse_qs(urlparse(url).query)[assistant.TICKET_PARAM][0], KEY)
+
+
+def test_connect_puts_chosen_voice_in_ticket(cfg, configured):
+    assert _ticket(connect(cfg, cookies=session_cookie(), voice="amy"))["voice"] == "amy"
+    assert "voice" not in _ticket(connect(cfg, cookies=session_cookie()))
+    assert "voice" not in _ticket(connect(cfg, cookies=session_cookie(), voice=""))
+
+
+@pytest.mark.parametrize("voice", ["nobody", 7, ["amy"]])
+def test_connect_rejects_unknown_voice(cfg, configured, voice):
+    with pytest.raises(HttpError) as err:
+        connect(cfg, cookies=session_cookie(), voice=voice)
+    assert err.value.status == 400
 
 
 def test_connect_requires_chat_id(cfg, configured):

@@ -18,6 +18,12 @@ def test_name_defaults():
     assert ticket.verify(make({"sub": "u1", "conv": "c" * 40}), KEY).name == "a family member"
 
 
+def test_voice():
+    assert ticket.verify(make({"sub": "u1", "conv": "c" * 40, "voice": "amy"}), KEY).voice == "amy"
+    assert ticket.verify(make({"sub": "u1", "conv": "c" * 40}), KEY).voice is None
+    assert ticket.verify(make({"sub": "u1", "conv": "c" * 40, "voice": "nobody"}), KEY).voice is None
+
+
 def test_rejects_bad_tickets():
     good = make({"sub": "u1", "name": "Zach", "conv": "c" * 40})
     flipped = good[:-1] + ("0" if good[-1] != "0" else "1")

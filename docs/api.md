@@ -313,7 +313,9 @@ Valid 120 s; JPEG only, 1 B to 4 MB. The browser re-encodes to JPEG (max 1600 px
 
 ### `POST /api/assistant/connect`
 
-Body: `{"chatId": "<uuid>"}`. Returns a WebSocket URL for voice chat:
+Body: `{"chatId": "<uuid>", "voice"?: "amy"}`. `voice` is a Nova 2 Sonic voice ID from `VOICES` in
+`familyapi/assistant.py` (`400` for any other); omit it for the agent's default (`VOICE_ID`). Returns a
+WebSocket URL for voice chat:
 
 ```json
 {"url": "wss://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/…/ws?…X-Amz-Signature=…", "expiresIn": 60}
@@ -331,7 +333,7 @@ SigV4). `handle_text` in `agent/src/household_agent/main.py`.
 | Header | |
 | --- | --- |
 | `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id` | `<sub>-chat-<chatId hex>` |
-| `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket` | `sign({sub, name, conv}, session_key, 120 s)`; `conv` must equal the session ID |
+| `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket` | `sign({sub, name, conv, voice?}, session_key, 120 s)`; `conv` must equal the session ID; `voice` only matters for voice chat |
 
 | Payload | Result |
 | --- | --- |

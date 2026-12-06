@@ -26,6 +26,19 @@ const voiceMute = el('voice-mute');
 const voiceEnd = el('voice-end');
 const voiceNote = el('voice-note');
 const bargeIn = el('barge-in');
+const voiceChoice = el('voice-choice');
+
+// The chosen voice is remembered on this device; the API and agent both check it's a known one.
+const VOICE_KEY = 'assistant-voice';
+try {
+  const saved = localStorage.getItem(VOICE_KEY);
+  if (saved && [...voiceChoice.options].some((o) => o.value === saved)) voiceChoice.value = saved;
+} catch {} // storage blocked: fall back to the default
+voiceChoice.addEventListener('change', () => {
+  try {
+    localStorage.setItem(VOICE_KEY, voiceChoice.value);
+  } catch {}
+});
 
 const chatId = crypto.randomUUID(); // this page's session: shared by typing and voice
 
@@ -495,7 +508,10 @@ voiceStart.addEventListener('click', async () => {
     return;
   }
   try {
-    const { url } = await api('POST', '/api/assistant/connect', { chatId });
+    const { url } = await api('POST', '/api/assistant/connect', {
+      chatId,
+      ...(voiceChoice.value ? { voice: voiceChoice.value } : {}),
+    });
     await new Promise((resolve, reject) => {
       ws = new WebSocket(url);
       ws.onopen = resolve;
