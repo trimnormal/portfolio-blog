@@ -17,7 +17,9 @@ from familyapi.kitchen import LOCATIONS, KitchenStore
 from familyapi.web import HttpError
 from strands import Agent, tool
 
-MANAGER_MODEL_ID = os.environ.get("MANAGER_MODEL_ID", "us.anthropic.claude-opus-5-5")
+# Claude Opus 4.6 until this account's Bedrock quota for newer Claude models is raised from 0;
+# then set MANAGER_MODEL_ID=us.anthropic.claude-opus-5-5 (no code change).
+MANAGER_MODEL_ID = os.environ.get("MANAGER_MODEL_ID", "us.anthropic.claude-opus-4-6-v1")
 MANAGER_EFFORT = os.environ.get("MANAGER_EFFORT", "low")  # voice turns want speed; raise if quality lags
 
 SYSTEM_PROMPT = """You manage a family's household data. You are acting for {name}. Today is {today}.
@@ -117,7 +119,8 @@ class HouseholdManager:
             model = BedrockModel(
                 model_id=MANAGER_MODEL_ID,
                 max_tokens=4000,
-                additional_request_fields={"output_config": {"effort": MANAGER_EFFORT}},
+                # Opus 4.6 runs without thinking unless asked; adaptive is also valid on Opus 5.5.
+                additional_request_fields={"thinking": {"type": "adaptive"}, "output_config": {"effort": MANAGER_EFFORT}},
             )
         self.agent = Agent(
             model=model,
