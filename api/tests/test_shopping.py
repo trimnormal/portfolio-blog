@@ -75,7 +75,7 @@ def test_validation(body, message):
 
 def test_check_off_restocks(cfg, table):
     _, milk = call(cfg, "POST", "/api/kitchen/items", {"name": "Whole milk", "quantity": 0, "unit": "L"})
-    _, eggs = call(cfg, "POST", "/api/kitchen/items", {"name": "Eggs", "quantity": 2, "keepAtLeast": 12})
+    call(cfg, "POST", "/api/kitchen/items", {"name": "Eggs", "quantity": 2, "keepAtLeast": 12})
     _, buy_milk = call(cfg, "POST", "/api/shopping/items", {"name": "milk", "quantity": 2, "itemId": milk["id"]})
     _, buy_eggs = call(cfg, "POST", "/api/shopping/items", {"name": "eggs"})  # matched by name
     _, buy_soap = call(cfg, "POST", "/api/shopping/items", {"name": "soap"})  # not a kitchen item
