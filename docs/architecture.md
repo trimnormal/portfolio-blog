@@ -75,7 +75,7 @@ One DynamoDB table, `family-apps`, single-table design ([ADR 0007](./adr/0007-dy
 
 | `pk` | `sk` | Item |
 | --- | --- | --- |
-| `HOUSEHOLD#family` | `KITCHEN#<uuid>` | Kitchen item: `name`, `quantity`, `unit`, `location`, `expires`, `notes`, `keepAtLeast`, `updatedAt`, `updatedBy` |
+| `HOUSEHOLD#family` | `KITCHEN#<uuid>` | Kitchen item: `name`, `quantity`, `unit`, `location`, `expires`, `notes`, `keepAtLeast`, `remaining`, `updatedAt`, `updatedBy` |
 | `HOUSEHOLD#family` | `SHOP#<uuid>` | Shopping list entry: `name`, `quantity`, `unit`, `notes`, `itemId` (linked kitchen item), `checked`, `addedBy`, `addedAt`, `updatedBy`, `updatedAt` |
 
 Lists are a `Query` on `pk` with `begins_with(sk, ...)`. Writes are conditional

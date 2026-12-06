@@ -102,6 +102,24 @@ def test_check_off_with_bought_quantity_restocks(tools):
     assert [e["checked"] for e in call(t["shopping_list"])] == [True]
 
 
+def test_remaining_percent(tools):
+    t, _ = tools
+    cumin = call(t["kitchen_add"], name="cumin", unit="jar", location="spices", remaining=60)
+    assert cumin["remaining"] == 60
+    assert call(t["kitchen_update"], item_id=cumin["id"], quantity=1)["remaining"] == 60  # kept
+    assert call(t["kitchen_update"], item_id=cumin["id"], remaining=20)["remaining"] == 20
+    assert [i["name"] for i in call(t["what_do_we_need"])["low"]] == ["cumin"]
+    assert "remaining must be" in call(t["kitchen_update"], item_id=cumin["id"], remaining=150)["error"]
+
+
+def test_check_off_adds_missing_item_to_pantry(tools):
+    t, _ = tools
+    entry = call(t["shopping_add"], name="apples", quantity=4)
+    done = call(t["shopping_check_off"], entry_id=entry["id"])
+    assert done["restockedNew"] is True and done["restocked"]["location"] == "pantry"
+    assert [(i["name"], i["quantity"]) for i in call(t["kitchen_list"])] == [("apples", 4)]
+
+
 def test_shopping_remove_and_errors(tools):
     t, table = tools
     bread = call(t["shopping_add"], name="bread")

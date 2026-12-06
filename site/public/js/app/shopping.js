@@ -51,6 +51,9 @@ function restockMessage(entry) {
   if (!('restocked' in entry)) return `${entry.name} checked off.`;
   if (!entry.restocked) return `${entry.name} checked off (not in the kitchen inventory, so nothing to restock).`;
   const r = entry.restocked;
+  if (entry.restockedNew) {
+    return `${entry.name} checked off and added to the kitchen: ${amount(r.quantity, r.unit)} ${r.name} in the ${r.location}.`;
+  }
   return `${entry.name} checked off; kitchen now has ${amount(r.quantity, r.unit)} ${r.name}.`;
 }
 
@@ -83,7 +86,11 @@ const REASONS = { out: 'out', low: 'low', expired: 'expired', expiringSoon: 'exp
 function suggestionRow(item, reason) {
   const li = el('li');
   let detail = REASONS[reason];
-  if (reason === 'low') detail += `: ${amount(item.quantity, item.unit)}, keep ${amount(item.keepAtLeast, item.unit)}`;
+  if (reason === 'low') {
+    detail += `: ${amount(item.quantity, item.unit)}`;
+    if (item.remaining !== '' && item.remaining !== undefined) detail += `, ${item.remaining}% left`;
+    if (item.keepAtLeast !== '' && item.keepAtLeast !== undefined) detail += `, keep ${amount(item.keepAtLeast, item.unit)}`;
+  }
   if (reason === 'expired' || reason === 'expiringSoon') detail += ` (${item.expires})`;
   li.append(
     el('span', 'shop-name', item.name),

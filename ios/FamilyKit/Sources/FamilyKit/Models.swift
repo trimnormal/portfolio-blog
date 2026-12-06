@@ -1,6 +1,6 @@
 import Foundation
 
-/// The API's "number or empty string" fields (`keepAtLeast`, shopping `quantity`).
+/// The API's "number or empty string" fields (`keepAtLeast`, `remaining`, shopping `quantity`).
 public struct Blankable: Codable, Hashable, Sendable {
     public var value: Double?
     public init(_ value: Double?) { self.value = value }
@@ -46,19 +46,22 @@ public struct KitchenItem: Codable, Identifiable, Hashable, Sendable {
     public var expires: String
     public var notes: String
     public var keepAtLeast: Blankable
+    /// Percent (0-100) left in the open container, e.g. a half-used jar of cumin.
+    public var remaining: Blankable
     public var updatedAt: String?
     public var updatedBy: String?
     /// Only in /api/shopping/needs: whether it's already on the list.
     public var onList: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, quantity, unit, location, expires, notes, keepAtLeast, updatedAt, updatedBy, onList
+        case id, name, quantity, unit, location, expires, notes, keepAtLeast, remaining, updatedAt, updatedBy, onList
     }
 
     public init(id: String, name: String, quantity: Double = 1, unit: String = "", location: String = "pantry",
-                expires: String = "", notes: String = "", keepAtLeast: Double? = nil) {
+                expires: String = "", notes: String = "", keepAtLeast: Double? = nil, remaining: Double? = nil) {
         self.id = id; self.name = name; self.quantity = quantity; self.unit = unit; self.location = location
         self.expires = expires; self.notes = notes; self.keepAtLeast = Blankable(keepAtLeast)
+        self.remaining = Blankable(remaining)
     }
 
     public init(from decoder: Decoder) throws {
@@ -71,6 +74,7 @@ public struct KitchenItem: Codable, Identifiable, Hashable, Sendable {
         expires = try c.decodeIfPresent(String.self, forKey: .expires) ?? ""
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         keepAtLeast = try c.decodeIfPresent(Blankable.self, forKey: .keepAtLeast) ?? Blankable(nil)
+        remaining = try c.decodeIfPresent(Blankable.self, forKey: .remaining) ?? Blankable(nil)
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         updatedBy = try c.decodeIfPresent(String.self, forKey: .updatedBy)
         onList = try c.decodeIfPresent(Bool.self, forKey: .onList)
@@ -78,13 +82,17 @@ public struct KitchenItem: Codable, Identifiable, Hashable, Sendable {
 
     public var draft: ItemDraft {
         ItemDraft(name: name, quantity: quantity, unit: unit, location: location, expires: expires,
-                  notes: notes, keepAtLeast: keepAtLeast.value)
+                  notes: notes, keepAtLeast: keepAtLeast.value, remaining: remaining.value)
     }
 
-    /// Below the keep-at-least level, or run out.
+    /// The last container at or below this percent counts as low (same as the API's LOW_REMAINING).
+    public static let lowRemaining = 25.0
+
+    /// Run out, below the keep-at-least level, or the last container nearly used up.
     public var isLow: Bool {
         if quantity == 0 { return true }
-        if let keep = keepAtLeast.value { return quantity < keep }
+        if let keep = keepAtLeast.value, quantity < keep { return true }
+        if let left = remaining.value, quantity <= 1, left <= Self.lowRemaining { return true }
         return false
     }
 
@@ -138,11 +146,13 @@ public struct ItemDraft: Codable, Hashable, Sendable {
     public var expires: String
     public var notes: String
     public var keepAtLeast: Blankable
+    public var remaining: Blankable
 
     public init(name: String = "", quantity: Double = 1, unit: String = "", location: String = "pantry",
-                expires: String = "", notes: String = "", keepAtLeast: Double? = nil) {
+                expires: String = "", notes: String = "", keepAtLeast: Double? = nil, remaining: Double? = nil) {
         self.name = name; self.quantity = quantity; self.unit = unit; self.location = location
         self.expires = expires; self.notes = notes; self.keepAtLeast = Blankable(keepAtLeast)
+        self.remaining = Blankable(remaining)
     }
 }
 
@@ -159,10 +169,15 @@ public struct ShoppingEntry: Decodable, Identifiable, Hashable, Sendable {
     public var itemId: String?
     public var checked: Bool
     public var alreadyOnList: Bool
-    /// After checking off with restock: `.some(nil)` means it wasn't in the kitchen inventory.
+    /// After checking off with restock: the kitchen item it updated or created. `.some(nil)` is what
+    /// older APIs sent when it wasn't in the kitchen inventory.
     public var restocked: KitchenItem??
+    /// True when the kitchen didn't have it, so restock created it (in the pantry).
+    public var restockedNew: Bool
 
-    enum CodingKeys: String, CodingKey { case id, name, quantity, unit, notes, itemId, checked, alreadyOnList, restocked }
+    enum CodingKeys: String, CodingKey {
+        case id, name, quantity, unit, notes, itemId, checked, alreadyOnList, restocked, restockedNew
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -174,6 +189,7 @@ public struct ShoppingEntry: Decodable, Identifiable, Hashable, Sendable {
         itemId = try c.decodeIfPresent(String.self, forKey: .itemId)
         checked = try c.decodeIfPresent(Bool.self, forKey: .checked) ?? false
         alreadyOnList = try c.decodeIfPresent(Bool.self, forKey: .alreadyOnList) ?? false
+        restockedNew = try c.decodeIfPresent(Bool.self, forKey: .restockedNew) ?? false
         if c.contains(.restocked) {
             restocked = .some(try c.decodeIfPresent(KitchenItem.self, forKey: .restocked))
         } else {
@@ -229,8 +245,9 @@ public struct Needs: Decodable, Sendable {
         var rows: [Suggestion] = []
         for item in out where item.onList != true { rows.append(.init(item: item, detail: "out")) }
         for item in low where item.onList != true {
+            let left = item.remaining.value.map { ", \(formatAmount($0))% left" } ?? ""
             let keep = item.keepAtLeast.value.map { ", keep \(amountText($0, item.unit))" } ?? ""
-            rows.append(.init(item: item, detail: "low: \(amountText(item.quantity, item.unit))\(keep)"))
+            rows.append(.init(item: item, detail: "low: \(amountText(item.quantity, item.unit))\(left)\(keep)"))
         }
         for item in expired where item.onList != true { rows.append(.init(item: item, detail: "expired (\(item.expires))")) }
         for item in expiringSoon where item.onList != true {
