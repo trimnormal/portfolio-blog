@@ -135,8 +135,20 @@ data "aws_iam_policy_document" "agent" {
     resources = ["arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:/aws/bedrock-agentcore/runtimes/*"]
   }
   statement {
+    sid       = "DescribeLogGroups"
+    actions   = ["logs:DescribeLogGroups"]
+    resources = ["arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:*"]
+  }
+  statement {
+    # AgentCore uses this to let X-Ray deliver the agent's spans into its own log group
+    # (UNIFIED_TRACES_DESTINATION_ENABLED below) instead of the shared aws/spans group.
+    sid       = "SpansLogGroupPolicy"
+    actions   = ["logs:PutResourcePolicy"]
+    resources = ["arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:/aws/bedrock-agentcore/runtimes/household_agent-*"]
+  }
+  statement {
     sid       = "Traces"
-    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules", "xray:GetSamplingTargets"]
     resources = ["*"]
   }
   statement {
@@ -164,7 +176,8 @@ resource "aws_bedrockagentcore_agent_runtime" "household" {
 
   agent_runtime_artifact {
     code_configuration {
-      entry_point = ["agent_main.py"]
+      # ADOT auto-instrumentation (aws-opentelemetry-distro); AgentCore injects the OTEL_* settings.
+      entry_point = ["opentelemetry-instrument", "agent_main.py"]
       runtime     = "PYTHON_3_13"
       code {
         s3 {
@@ -201,6 +214,9 @@ resource "aws_bedrockagentcore_agent_runtime" "household" {
     MANAGER_EFFORT   = "low"
     IDLE_TIMEOUT_S   = "120"
     UPLOADS_BUCKET   = aws_s3_bucket.uploads.id
+    # Spans go to the runtime's own log group (retention below) rather than the account-wide
+    # aws/spans group. Needs Transaction Search on, ADOT >= 0.18 and the SpansLogGroupPolicy grant.
+    UNIFIED_TRACES_DESTINATION_ENABLED = "true"
   }
 
   depends_on = [aws_iam_role_policy.agent]
