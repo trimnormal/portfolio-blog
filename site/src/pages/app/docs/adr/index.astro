@@ -1,0 +1,27 @@
+---
+import Docs from '../../../../layouts/Docs.astro';
+import { adrNumber, docUrl, getAdrs } from '../../../../lib/docs';
+
+const adrs = await getAdrs();
+---
+<Docs title="Architecture decisions" source="docs/adr/README.md">
+  <h1>Architecture decision records</h1>
+  <p>
+    One short record per significant decision: the context, what was decided and what it costs.
+    Records are never rewritten after the fact; a changed decision gets a new ADR that supersedes
+    the old one. Copy <code>docs/adr/_template.md</code> to add one.
+  </p>
+  <table class="adrs">
+    <thead><tr><th>#</th><th>Decision</th><th>Status</th><th>Date</th></tr></thead>
+    <tbody>
+      {adrs.map((adr) => (
+        <tr>
+          <td class="num">{adrNumber(adr)}</td>
+          <td><a href={docUrl(adr)}>{adr.data.title}</a><br /><span class="meta">{adr.data.summary}</span></td>
+          <td><span class={`adr-status adr-${adr.data.status?.toLowerCase()}`}>{adr.data.status}</span></td>
+          <td class="meta">{adr.data.date?.toISOString().slice(0, 10)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</Docs>

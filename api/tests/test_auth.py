@@ -193,3 +193,119 @@ def test_return_from_passkey_page_redirects_without_session(cfg):
 def test_code_without_tx_cookie_is_rejected(cfg):
     req = Request.from_event(make_event("GET", "/api/auth/callback", query={"code": "c", "state": "s"}))
     assert auth.callback(cfg, req).status == 400
+
+
+# --- Native app (iOS) handoff -------------------------------------------------------------
+
+VERIFIER = "v" * 43 + "-native_verifier.~"
+CHALLENGE = base64.urlsafe_b64encode(__import__("hashlib").sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+WRITE = {"origin": "https://example.com"}
+
+
+def _native_handoff(cfg, claims=None):
+    resp = dispatch(
+        cfg, Request.from_event(make_event("GET", "/api/auth/native/login", query={"challenge": CHALLENGE}))
+    )
+    assert resp.status == 302
+    params = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(resp.headers["location"]).query))
+    tx_cookie = resp.cookies[0].split(";")[0].split("=", 1)[1]
+    resp, _ = _callback(cfg, tx_cookie, params["state"], claims or _claims(cfg))
+    return resp
+
+
+def _redeem(cfg, handoff, verifier=VERIFIER):
+    return dispatch(
+        cfg,
+        Request.from_event(
+            make_event(
+                "POST", "/api/auth/native/redeem", headers=WRITE, body={"handoff": handoff, "verifier": verifier}
+            )
+        ),
+    )
+
+
+def _handoff_from(resp):
+    location = urllib.parse.urlparse(resp.headers["location"])
+    assert f"{location.scheme}://{location.netloc}" == auth.NATIVE_CALLBACK
+    return dict(urllib.parse.parse_qsl(location.query))["handoff"]
+
+
+def test_native_round_trip(cfg):
+    resp = _native_handoff(cfg, _claims(cfg, amr=["swk"]))
+    assert resp.status == 302
+    # No session cookie in the browser session: the app gets the token by redeeming.
+    assert not any(c.startswith(session.SESSION_COOKIE + "=") for c in resp.cookies)
+    out = json.loads(_redeem(cfg, _handoff_from(resp)).body)
+    user = session.verify(out["session"], KEY)
+    assert user["sub"] == "user-1" and user["passkey"] is True
+    assert out["expiresAt"] == user["exp"] and user["exp"] > time.time() + 13 * 24 * 3600
+    # The token works exactly like the cookie.
+    me = dispatch(
+        cfg, Request.from_event(make_event("GET", "/api/me", cookies={session.SESSION_COOKIE: out["session"]}))
+    )
+    assert json.loads(me.body)["sub"] == "user-1"
+
+
+def test_native_redeem_rejects_wrong_verifier(cfg):
+    handoff = _handoff_from(_native_handoff(cfg))
+    with pytest.raises(HttpError) as err:
+        _redeem(cfg, handoff, verifier="w" * 43)
+    assert err.value.status == 401
+
+
+def test_native_redeem_rejects_expired_handoff(cfg):
+    stale = session.sign(
+        {"user": {"sub": "user-1"}, "challenge": CHALLENGE}, auth._handoff_key(cfg), 60, now=time.time() - 61
+    )
+    with pytest.raises(HttpError) as err:
+        _redeem(cfg, stale)
+    assert err.value.status == 401
+
+
+def test_native_redeem_rejects_session_token_as_handoff(cfg):
+    forged = session.sign({"user": {"sub": "user-1"}, "challenge": CHALLENGE}, KEY, 60)
+    with pytest.raises(HttpError) as err:
+        _redeem(cfg, forged)
+    assert err.value.status == 401
+
+
+def test_handoff_token_is_not_a_session(cfg):
+    handoff = _handoff_from(_native_handoff(cfg))
+    assert session.verify(handoff, KEY) is None
+    with pytest.raises(HttpError) as err:
+        dispatch(cfg, Request.from_event(make_event("GET", "/api/me", cookies={session.SESSION_COOKIE: handoff})))
+    assert err.value.status == 401
+
+
+def test_native_redeem_requires_same_origin(cfg):
+    handoff = _handoff_from(_native_handoff(cfg))
+    with pytest.raises(HttpError) as err:
+        dispatch(
+            cfg,
+            Request.from_event(
+                make_event("POST", "/api/auth/native/redeem", body={"handoff": handoff, "verifier": VERIFIER})
+            ),
+        )
+    assert err.value.status == 403
+
+
+@pytest.mark.parametrize("challenge", [None, "", "short", CHALLENGE + "x", CHALLENGE[:-1] + "="])
+def test_native_login_rejects_bad_challenge(cfg, challenge):
+    query = {"challenge": challenge} if challenge is not None else None
+    with pytest.raises(HttpError) as err:
+        dispatch(cfg, Request.from_event(make_event("GET", "/api/auth/native/login", query=query)))
+    assert err.value.status == 400
+
+
+@pytest.mark.parametrize("body", [None, [], {"handoff": "x"}, {"handoff": "x", "verifier": "short"}])
+def test_native_redeem_rejects_bad_body(cfg, body):
+    event = make_event("POST", "/api/auth/native/redeem", headers={**WRITE, "content-type": "application/json"})
+    event["body"] = json.dumps(body)
+    with pytest.raises(HttpError) as err:
+        dispatch(cfg, Request.from_event(event))
+    assert err.value.status == 400
+
+
+def test_native_callback_still_requires_family_group(cfg):
+    resp = _native_handoff(cfg, _claims(cfg, **{"cognito:groups": []}))
+    assert resp.status == 403 and "location" not in resp.headers

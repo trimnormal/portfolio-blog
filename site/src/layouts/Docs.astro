@@ -1,0 +1,36 @@
+---
+// Developer docs under /app/docs/: behind the same edge sign-in as the family apps, kept out of
+// the sitemap and the public search index. Source: the repo's docs/ folder.
+import App from './App.astro';
+import { sourceUrl } from '../lib/build-info';
+import { DOCS_ROOT, docUrl, getSections } from '../lib/docs';
+
+interface Props {
+  title: string;
+  /** Repo path of the Markdown source, for the "source" link. */
+  source?: string;
+}
+const { title, source } = Astro.props;
+const sections = await getSections();
+const here = Astro.url.pathname;
+const navLinks = [
+  { href: DOCS_ROOT, label: 'docs' },
+  ...sections.map((doc) => ({ href: docUrl(doc), label: doc.data.title.toLowerCase() })),
+  { href: `${DOCS_ROOT}adr/`, label: 'decisions' },
+];
+---
+<App title={`${title} (docs)`}>
+  <nav aria-label="Developer docs" class="docs-nav">
+    [ {navLinks.map((link, i) => (
+      <>{i > 0 && ' | '}<a href={link.href} aria-current={here === link.href ? 'page' : undefined}>{link.label}</a></>
+    ))} ]
+  </nav>
+  <article class="docs">
+    <slot />
+  </article>
+  {source && (
+    <p class="meta docs-source">
+      Source: <a href={`${sourceUrl}/blob/main/${source}`}>{source}</a>. Edit it in a PR; the site redeploys on merge.
+    </p>
+  )}
+</App>

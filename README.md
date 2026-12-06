@@ -2,7 +2,11 @@
 
 Personal site and notebook. Astro builds the site from Markdown; it's served from a private S3 bucket through one CloudFront distribution. Terraform manages the infrastructure.
 
+Developer documentation (architecture, auth & security, build & deployment, API reference and
+architecture decision records) is in [`docs/`](docs/README.md).
+
 ```
+docs/        developer docs and ADRs (also served at /app/docs/)
 site/        Astro site (posts in site/src/content/posts/*.md)
 terraform/   S3 + OAC, CloudFront (+ Functions, WAF), Route 53, ACM, GitHub OIDC deploy role
 scripts/     deploy-site.sh (build -> s3 sync -> invalidate)

@@ -4,6 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Personal site (zacharycorbishley.com) plus private family apps under `/app`. **This repo is public.**
 
+Developer docs live in `docs/` (architecture, auth & security, build & deployment, HTTP API reference, ADRs in `docs/adr/`) and render behind sign-in at `/app/docs/`. This file is the short operational brief; the docs hold the detail and the reasoning.
+- **Adding or changing an API route:** update `docs/api.md` too. `api/tests/test_docs.py` fails if its route headings and `handler.py`'s `ROUTES` disagree.
+- **Significant design decision** (would surprise a future reader, constrains later work, or was expensive to discover): add an ADR from `docs/adr/_template.md`. Never rewrite an accepted ADR; supersede it.
+- Docs link with repo-relative paths (`./api.md#kitchen`, `../api/src/familyapi/handler.py`); `site/src/lib/doc-links.mjs` rewrites them for the site.
+
 ## Commands
 
 ```sh
@@ -16,6 +21,10 @@ node site/scripts/og-card.mjs     # regenerate the share card, then commit the P
 cd api && uv run --group dev pytest
 cd api && uv run --group dev ruff check --fix . && uv run --group dev ruff format .   # lint + format (config: ruff.toml; same in agent/ with plain `uv run`)
 cd api && uv run --group dev pytest tests/test_kitchen.py::test_crud_flow   # single test
+
+# iOS app (ios/README.md): FamilyKit = all non-UI logic, testable without Xcode
+cd ios/FamilyKit && swift test
+cd ios && xcodegen && open FamilyApps.xcodeproj   # needs ios/Local.xcconfig (gitignored) for device signing
 
 # Household agent (Strands BidiAgent on AgentCore Runtime)
 cd agent && uv run pytest

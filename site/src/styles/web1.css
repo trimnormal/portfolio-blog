@@ -272,3 +272,19 @@ ul.suggestions button { min-height: 2.5rem; margin-left: 0.3rem; }
 .proposal.done { opacity: 0.85; }
 @media (prefers-color-scheme: dark) { .proposal-row.remove .row-action, .proposal-row.decrease .row-action { color: #ff6b6b; } }
 @media (max-width: 480px) { .row-note { padding-left: 0; } }
+
+/* Developer docs (/app/docs/) */
+.docs-nav { margin: 0 0 1rem; }
+.docs-nav a[aria-current="page"] { font-weight: bold; color: var(--fg); text-decoration: none; }
+.docs table { margin: 0.8rem 0; display: block; overflow-x: auto; } /* wide API tables scroll, the page doesn't */
+.docs h3 code { font-size: 1em; }
+.docs-source { margin-top: 2rem; }
+table.adrs .num { white-space: nowrap; font-family: "Courier New", Courier, monospace; }
+.adr-status { font-family: "Courier New", Courier, monospace; text-transform: uppercase; font-size: 0.85em; }
+.adr-accepted { color: #070; }
+.adr-proposed { color: #a60; }
+.adr-deprecated, .adr-superseded { color: var(--muted); text-decoration: line-through; }
+@media (prefers-color-scheme: dark) {
+  .adr-accepted { color: #6c6; }
+  .adr-proposed { color: #fb5; }
+}

@@ -1,0 +1,28 @@
+---
+import Docs from '../../../layouts/Docs.astro';
+import { docUrl, getAdrs, getSections } from '../../../lib/docs';
+
+const sections = await getSections();
+const adrs = await getAdrs();
+---
+<Docs title="Developer docs" source="docs/README.md">
+  <h1>Developer docs</h1>
+  <p>
+    How zacharycorbishley.com and the family apps are built, secured and deployed, plus the HTTP
+    API reference and the decisions behind it all. The source is Markdown in the repo's
+    <code>docs/</code> folder, so it's reviewed in the same PR as the code it describes.
+  </p>
+  <h2>Sections</h2>
+  <ul>
+    {sections.map((doc) => (
+      <li><a href={docUrl(doc)}><strong>{doc.data.title}</strong></a>: {doc.data.summary}</li>
+    ))}
+  </ul>
+  <h2>Decisions</h2>
+  <p>
+    <a href="/app/docs/adr/"><strong>Architecture decision records</strong></a>: {adrs.length} so far, newest:
+  </p>
+  <ul>
+    {adrs.slice(-3).reverse().map((adr) => <li><a href={docUrl(adr)}>{adr.data.title}</a></li>)}
+  </ul>
+</Docs>

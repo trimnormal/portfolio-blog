@@ -52,6 +52,8 @@ ROUTES = [
     Route("GET", re.compile(r"/api/auth/callback"), auth.callback, auth=False),
     Route("GET", re.compile(r"/api/auth/passkey"), auth.add_passkey, auth=False),
     Route("POST", re.compile(r"/api/auth/logout"), auth.logout, auth=False),
+    Route("GET", re.compile(r"/api/auth/native/login"), auth.native_login, auth=False),
+    Route("POST", re.compile(r"/api/auth/native/redeem"), auth.native_redeem, auth=False),
     Route("GET", re.compile(r"/api/me"), auth.me),
     Route("POST", re.compile(r"/api/assistant/connect"), assistant.connect),
     Route("POST", re.compile(r"/api/assistant/message"), assistant.message),

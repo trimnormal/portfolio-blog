@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -30,6 +31,13 @@ _SAFE_RETURN = re.compile(r"^/app/[A-Za-z0-9/_\-]*$")
 # or roaming authenticator (security key).
 PASSKEY_AMR = {"swk", "hwk"}
 
+# Native app sign-in (ios/): the callback hands a short-lived token to this URL scheme instead of
+# setting the cookie, and the app redeems it with its PKCE verifier. See docs/adr/0016.
+NATIVE_CALLBACK = "familyapps://auth"
+NATIVE_HANDOFF_TTL_SECONDS = 60
+_CHALLENGE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # b64url(sha256), unpadded
+_VERIFIER = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")  # RFC 7636 code_verifier
+
 # (config, code, verifier) -> token endpoint JSON. Swappable in tests.
 TokenExchange = Callable[[Config, str, str], dict[str, Any]]
 
@@ -45,12 +53,25 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def _start(cfg: Config, req: Request, endpoint: str) -> Response:
+def _s256(verifier: str) -> str:
+    return _b64url(hashlib.sha256(verifier.encode()).digest())
+
+
+def _handoff_key(cfg: Config) -> str:
+    """A key derived for native handoff tokens only, so one can never pass as a session cookie."""
+    return hmac.new(cfg.session_key.encode(), b"native-handoff", hashlib.sha256).hexdigest()
+
+
+def _start(cfg: Config, req: Request, endpoint: str, extra: dict[str, str] | None = None) -> Response:
     state = secrets.token_urlsafe(24)
     verifier = secrets.token_urlsafe(48)
-    challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
     tx = session.sign(
-        {"state": state, "verifier": verifier, "return_to": safe_return_to(req.query.get("return_to"))},
+        {
+            "state": state,
+            "verifier": verifier,
+            "return_to": safe_return_to(req.query.get("return_to")),
+            **(extra or {}),
+        },
         cfg.session_key,
         session.OAUTH_TTL_SECONDS,
     )
@@ -61,7 +82,7 @@ def _start(cfg: Config, req: Request, endpoint: str) -> Response:
             "redirect_uri": cfg.redirect_uri,
             "scope": SCOPES,
             "state": state,
-            "code_challenge": challenge,
+            "code_challenge": _s256(verifier),
             "code_challenge_method": "S256",
         }
     )
@@ -78,6 +99,32 @@ def login(cfg: Config, req: Request) -> Response:
 def add_passkey(cfg: Config, req: Request) -> Response:
     """Managed login's passkey registration page; returns through the normal callback."""
     return _start(cfg, req, "/passkeys/add")
+
+
+def native_login(cfg: Config, req: Request) -> Response:
+    """Start sign-in for the iOS app. ``challenge`` is the app's own PKCE S256 challenge."""
+    challenge = req.query.get("challenge", "")
+    if not _CHALLENGE.match(challenge):
+        raise HttpError(400, "Expected a PKCE S256 challenge")
+    return _start(cfg, req, "/oauth2/authorize", {"native_challenge": challenge})
+
+
+def native_redeem(cfg: Config, req: Request) -> Response:
+    """Swap a handoff token plus the app's PKCE verifier for a session token."""
+    body = req.json()
+    if not isinstance(body, dict):
+        raise HttpError(400, "Expected a JSON object")
+    handoff, verifier = body.get("handoff"), body.get("verifier")
+    if not isinstance(handoff, str) or not isinstance(verifier, str) or not _VERIFIER.match(verifier):
+        raise HttpError(400, "Expected handoff and verifier")
+    data = session.verify(handoff, _handoff_key(cfg))
+    if not data or not secrets.compare_digest(_s256(verifier), str(data.get("challenge", ""))):
+        _log_failure("native_redeem_failed", "")
+        raise HttpError(401, "Sign-in expired or didn't match. Please try again.")
+    user = data["user"]
+    token = session.sign(user, cfg.session_key, session.SESSION_TTL_SECONDS)
+    expires_at = session.verify(token, cfg.session_key)["exp"]
+    return json_response({"session": token, "expiresAt": expires_at})
 
 
 def exchange_code(cfg: Config, code: str, verifier: str) -> dict[str, Any]:
@@ -163,6 +210,11 @@ def callback(cfg: Config, req: Request, exchange: TokenExchange = exchange_code)
     passkey = signed_in_with_passkey(claims)
     if passkey is not None:
         user["passkey"] = passkey
+    if tx.get("native_challenge"):
+        handoff = session.sign(
+            {"user": user, "challenge": tx["native_challenge"]}, _handoff_key(cfg), NATIVE_HANDOFF_TTL_SECONDS
+        )
+        return redirect(f"{NATIVE_CALLBACK}?{urllib.parse.urlencode({'handoff': handoff})}", cookies=[clear_tx])
     cookie = session.sign(user, cfg.session_key, session.SESSION_TTL_SECONDS)
     return redirect(
         safe_return_to(tx.get("return_to")),

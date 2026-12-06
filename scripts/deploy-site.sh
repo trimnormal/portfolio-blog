@@ -19,7 +19,7 @@ fi
 
 # Safety net: `s3 sync --delete` mirrors dist/ exactly, so an incomplete build would delete
 # live pages. Refuse to deploy unless the key outputs exist.
-for f in index.html 404.html blog/index.html rss.xml app/index.html pagefind/pagefind.js; do
+for f in index.html 404.html blog/index.html rss.xml app/index.html app/docs/index.html pagefind/pagefind.js; do
   if [[ ! -s "dist/$f" ]]; then
     echo "Refusing to deploy: dist/$f is missing (did the build fail?)" >&2
     exit 1
