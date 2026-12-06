@@ -57,14 +57,22 @@ for (const evt of ['pointerdown', 'keydown']) document.addEventListener(evt, tou
 
 const voiceLines = new Map(); // voice transcript content id -> line
 
-function addLine(role, { voice = false, pending = false } = {}) {
+function addLine(role, { voice = false, pending = false, photoUrl = null } = {}) {
   if (emptyNote) emptyNote.remove();
   const p = document.createElement('p');
   p.className = `line ${role}${pending ? ' pending' : ''}`;
   const who = document.createElement('strong');
   who.textContent = (role === 'user' ? 'You' : 'Assistant') + (voice ? ' (voice)' : '') + ': ';
   const text = document.createElement('span');
-  p.append(who, text);
+  p.append(who);
+  if (photoUrl) {
+    const img = document.createElement('img');
+    img.className = 'line-photo';
+    img.src = photoUrl;
+    img.alt = 'Photo you sent';
+    p.append(img);
+  }
+  p.append(text);
   transcriptEl.append(p);
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
   return p;
@@ -77,24 +85,105 @@ function setLineText(p, text, { append = false, pending = false } = {}) {
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
 }
 
+// --- Photos ----------------------------------------------------------------------------------
+// Downscale and re-encode in the browser: smaller uploads, and drawing to a canvas drops the
+// photo's EXIF metadata (camera, time, GPS location) before anything leaves the device.
+
+const MAX_EDGE = 1600;
+const photoInput = el('photo-input');
+const photoBtn = el('photo-btn');
+const photoChip = el('photo-chip');
+const photoPreview = el('photo-preview');
+const photoRemove = el('photo-remove');
+let pendingPhoto = null; // { blob, url }
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("couldn't read that image"));
+    img.src = url;
+  });
+}
+
+async function prepareJpeg(file) {
+  const source = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(source); // browsers apply EXIF orientation when decoding
+    const scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
+function clearPhoto() {
+  if (pendingPhoto) URL.revokeObjectURL(pendingPhoto.url);
+  pendingPhoto = null;
+  photoInput.value = '';
+  photoChip.hidden = true;
+}
+
+photoBtn.addEventListener('click', () => photoInput.click());
+photoRemove.addEventListener('click', clearPhoto);
+photoInput.addEventListener('change', async () => {
+  const file = photoInput.files && photoInput.files[0];
+  if (!file) return;
+  try {
+    const blob = await prepareJpeg(file);
+    clearPhoto();
+    pendingPhoto = { blob, url: URL.createObjectURL(blob) };
+    photoPreview.src = pendingPhoto.url;
+    photoChip.hidden = false;
+    textInput.focus();
+  } catch (err) {
+    clearPhoto();
+    alert(`Sorry, ${err.message}.`);
+  }
+});
+
+async function uploadPhoto(blob) {
+  const upload = await api('POST', '/api/assistant/upload-url', { chatId });
+  if (blob.size > upload.maxBytes) throw new Error('photo is too large');
+  const form = new FormData();
+  for (const [k, v] of Object.entries(upload.fields)) form.append(k, v);
+  form.append('file', blob, 'photo.jpg'); // the file must be the last field
+  const res = await fetch(upload.url, { method: 'POST', body: form });
+  if (!res.ok) throw new Error('upload failed');
+  return upload.key;
+}
+
 // --- Text chat -------------------------------------------------------------------------------
 
 textForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = textInput.value.trim();
-  if (!text) return;
-  setLineText(addLine('user'), text);
+  const photo = pendingPhoto;
+  if (!text && !photo) return;
+  setLineText(addLine('user', { photoUrl: photo && photo.url }), text);
   const reply = addLine('assistant', { pending: true });
-  setLineText(reply, 'thinking…', { pending: true });
+  setLineText(reply, photo ? 'uploading photo…' : 'thinking…', { pending: true });
   textInput.value = '';
-  textInput.disabled = sendBtn.disabled = true;
+  pendingPhoto = null; // the transcript now owns the preview URL
+  photoChip.hidden = true;
+  photoInput.value = '';
+  textInput.disabled = sendBtn.disabled = photoBtn.disabled = true;
   try {
-    const res = await api('POST', '/api/assistant/message', { text, chatId });
+    const body = { text, chatId };
+    if (photo) {
+      body.imageKey = await uploadPhoto(photo.blob);
+      setLineText(reply, 'looking at your photo…', { pending: true });
+    }
+    const res = await api('POST', '/api/assistant/message', body);
     setLineText(reply, res.reply);
   } catch (err) {
     setLineText(reply, `Sorry, something went wrong (${err.message}). Try again.`);
   } finally {
-    textInput.disabled = sendBtn.disabled = false;
+    textInput.disabled = sendBtn.disabled = photoBtn.disabled = false;
     textInput.focus();
   }
 });

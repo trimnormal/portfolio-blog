@@ -4,15 +4,16 @@
 // 'wasm-unsafe-eval' is needed by Pagefind's search index (WebAssembly).
 // Private /app pages also get the household assistant: a WebSocket to AgentCore and the microphone.
 var AGENT_WSS = 'wss://bedrock-agentcore.${region}.amazonaws.com';
+var UPLOADS = '${uploads_origin}'; // photo uploads (pre-signed POST straight to S3)
 
 function csp(isApp) {
   return [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self'",
-    "img-src 'self' data:",
+    "img-src 'self' data:" + (isApp ? ' blob:' : ''),
     "font-src 'self'",
-    "connect-src 'self'" + (isApp ? ' ' + AGENT_WSS : ''),
+    "connect-src 'self'" + (isApp ? ' ' + AGENT_WSS + ' ' + UPLOADS : ''),
     "media-src 'self' blob:",
     "form-action 'self' https://auth.${domain}",
     "frame-ancestors 'none'",

@@ -46,6 +46,11 @@ One CloudFront distribution serves everything, on the **flat-rate Free plan**:
   - **Typed messages** go to `POST /api/assistant/message`. The Lambda relays them with SigV4 to the runtime's HTTP entrypoint (`handle_text`), and the reply comes back as text.
   - The page sends `{"warm": true}` on load, when it becomes visible again, and every 4 minutes for up to 20 minutes after the last activity. The session is therefore warm before the first message, and **Start voice chat connects in about 0.6 s instead of about 5 s**.
   - When voice starts, Nova gets the session's recent typed exchanges as history (`recent_exchanges`). Its prompt tells it to pass follow-ups to the manager.
+  - **Photos (`uploads.tf`):** uploads can't go through CloudFront, because the managed WAF rules block bodies over 8 KB.
+    - `POST /api/assistant/upload-url` returns an S3 **pre-signed POST** whose policy pins the key `uploads/<session>/<hex>.jpg`, `Content-Type: image/jpeg` and 4 MB.
+    - The browser re-encodes photos through a canvas (max 1600 px; drops EXIF/GPS), then POSTs straight to the bucket (CORS allows our origin only; objects expire after 7 days).
+    - The agent accepts only keys under the caller's session, checks the bytes are really JPEG (S3 can't), and strips APP1/EXIF (`photos.py`).
+    - The manager proposes what it sees and writes only after confirmation. `view_latest_photo` lets voice requests use the last shared photo.
   - Tickets carry the session ID they were issued for and are refused on any other session, over HTTP (`context.session_id`) and WebSocket (`x-amzn-bedrock-agentcore-runtime-session-id`) alike.
   - **Voice chat** is described below. The browser opens a WebSocket **directly to AgentCore Runtime** (`agent/`, zip-deployed). Flow:
   1. `POST /api/assistant/connect` (`familyapi/assistant.py`) signs a 60 s SigV4 query-string `wss://` URL with botocore. It carries `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket`, an HMAC ticket made with the session key and covered by the SigV4 signature; the runtime allowlists that header.

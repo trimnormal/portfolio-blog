@@ -101,6 +101,11 @@ data "aws_iam_policy_document" "api" {
     ]
   }
   statement {
+    sid       = "SignPhotoUploads" # pre-signed POST is signed with this role's credentials
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.uploads.arn}/uploads/*"]
+  }
+  statement {
     sid       = "Data"
     actions   = ["dynamodb:Query", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
     resources = [aws_dynamodb_table.family.arn]
@@ -137,6 +142,7 @@ resource "aws_lambda_function" "api" {
       CLIENT_ID         = aws_cognito_user_pool_client.web.id
       TABLE_NAME        = aws_dynamodb_table.family.name
       AGENT_RUNTIME_ARN = aws_bedrockagentcore_agent_runtime.household.agent_runtime_arn
+      UPLOADS_BUCKET    = aws_s3_bucket.uploads.id
       SECRETS_PARAM     = aws_ssm_parameter.api_secrets.name
       SECRETS_CHANGE    = sha256(aws_ssm_parameter.api_secrets.value) # new cold start when secrets rotate
     }

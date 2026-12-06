@@ -18,9 +18,10 @@ class FakeManager:
     def __init__(self, reply="You have three potatoes.", error=None):
         self.reply, self.error, self.asked = reply, error, []
 
-    def ask_sync(self, text, channel="typed"):
+    def ask_sync(self, text, channel="typed", image=None):
         self.asked.append(text)
         self.channel = channel
+        self.image = image
         if self.error:
             raise self.error
         return self.reply
@@ -111,3 +112,55 @@ def test_recent_exchanges_keeps_only_human_turns():
         {"role": "user", "content": [{"text": "What's in the pantry?"}]},
         {"role": "assistant", "content": [{"text": "Just potatoes, 3 of them."}]},
     ]
+
+
+
+# --- Photos -----------------------------------------------------------------------------------------
+
+def jpeg(*segments):
+    """SOI + segments + SOS + scan data + EOI."""
+    body = b"".join(bytes([0xFF, m]) + (len(d) + 2).to_bytes(2, "big") + d for m, d in segments)
+    return b"\xff\xd8" + body + b"\xff\xda\x00\x02SCANDATA\xff\xd9"
+
+
+def test_strip_app1_removes_exif_and_keeps_the_rest():
+    from household_agent.photos import strip_app1
+    original = jpeg((0xE0, b"JFIF\x00"), (0xE1, b"Exif\x00\x00GPS-SECRET"), (0xDB, b"QT"))
+    cleaned = strip_app1(original)
+    assert b"GPS-SECRET" not in cleaned and b"JFIF" in cleaned and b"QT" in cleaned
+    assert cleaned.endswith(b"SCANDATA\xff\xd9")
+
+
+@pytest.mark.parametrize("bad", [b"\x89PNG....", b"\xff\xd8\xff\xe1\x00\xff"])
+def test_strip_app1_rejects_non_jpeg(bad):
+    from household_agent.photos import PhotoError, strip_app1
+    with pytest.raises(PhotoError):
+        strip_app1(bad)
+
+
+def test_photo_from_this_session_reaches_the_manager(monkeypatch):
+    fake = FakeManager()
+    monkeypatch.setattr(main, "load_photo", lambda key: b"JPEGBYTES")
+    key = f"uploads/{SID}/{'c' * 32}.jpg"
+    out = main.handle_text({"text": "", "imageKey": key}, ctx(token_for()), make_manager=lambda sid, c: fake)
+    assert out == {"reply": "You have three potatoes."}
+    assert fake.image == b"JPEGBYTES" and fake.asked == ["What's in this photo?"]
+
+
+def test_photo_from_another_session_is_refused(monkeypatch):
+    fake = FakeManager()
+    monkeypatch.setattr(main, "load_photo", lambda key: pytest.fail("must not load"))
+    other = f"uploads/user-2-chat-{'b' * 32}/{'c' * 32}.jpg"
+    out = main.handle_text({"text": "add these", "imageKey": other}, ctx(token_for()), make_manager=lambda sid, c: fake)
+    assert out == {"error": "unauthorized"} and fake.asked == []
+
+
+def test_view_latest_photo_tool():
+    from household_agent.manager import HouseholdManager
+    m = HouseholdManager.__new__(HouseholdManager)
+    m.latest_photo = None
+    tool_fn = m._view_latest_photo_tool()._tool_func
+    assert tool_fn()["status"] == "error"
+    m.latest_photo = b"JPEG"
+    result = tool_fn()
+    assert result["status"] == "success" and result["content"][0]["image"]["source"]["bytes"] == b"JPEG"

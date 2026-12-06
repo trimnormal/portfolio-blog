@@ -38,7 +38,15 @@ Match items by name loosely ("milk" matches "whole milk"). For "we used / finish
 quantity (to 0 if finished) rather than deleting. Only delete when asked to remove an item, and
 kitchen_remove needs confirmed=true: the first call returns a summary; relay it as a question and
 only confirm after the family member agrees in a later request. If a tool returns an error,
-explain it briefly."""
+explain it briefly.
+
+Photos: a family member may share a photo (groceries, a shelf, the fridge) and ask you to add or
+remove what's in it. If a request mentions a photo but none is attached, use view_latest_photo.
+First say what you can identify: item, approximate quantity and a sensible location, and how sure
+you are when it's unclear. Ask whether to go ahead. Change nothing based on a photo until they
+confirm in a later request, then apply exactly what they confirmed (they may drop or correct
+items). To remove items seen in a photo, match them to existing inventory by name and lower the
+quantities (to 0 if they're gone)."""
 
 
 def _json(value: Any) -> str:
@@ -121,6 +129,7 @@ class HouseholdManager:
 
     def __init__(self, store: KitchenStore, caller_name: str, model: Any = None) -> None:
         self._lock = threading.Lock()  # Strands agents aren't safe to call concurrently
+        self.latest_photo: bytes | None = None  # most recent photo shared in this session
         if model is None:
             from strands.models.bedrock import BedrockModel
 
@@ -132,16 +141,32 @@ class HouseholdManager:
             )
         self.agent = Agent(
             model=model,
-            tools=kitchen_tools(store, caller_name),
+            tools=[*kitchen_tools(store, caller_name), self._view_latest_photo_tool()],
             system_prompt=SYSTEM_PROMPT.format(name=caller_name, today=dt.date.today().isoformat(),
                                                locations=", ".join(LOCATIONS)),
             callback_handler=None,
         )
 
-    def ask_sync(self, request: str, channel: str = "typed") -> str:
+    def _view_latest_photo_tool(self):
+        @tool
+        def view_latest_photo() -> dict:
+            """Look at the most recent photo shared in this conversation (for requests like "check the photo I sent")."""
+            if self.latest_photo is None:
+                return {"status": "error", "content": [{"text": "No photo has been shared in this conversation yet."}]}
+            return {"status": "success",
+                    "content": [{"image": {"format": "jpeg", "source": {"bytes": self.latest_photo}}}]}
+
+        return view_latest_photo
+
+    def ask_sync(self, request: str, channel: str = "typed", image: bytes | None = None) -> str:
         """channel: "typed" or "spoken" (tells the model how to phrase the answer)."""
         with self._lock:  # typed and spoken requests in one session take turns
-            return str(self.agent(f"[{channel}] {request}")).strip() or "Done."
+            prompt: Any = f"[{channel}] {request}"
+            if image is not None:
+                self.latest_photo = image
+                prompt = [{"text": f"[{channel}] [photo attached] {request}"},
+                          {"image": {"format": "jpeg", "source": {"bytes": image}}}]
+            return str(self.agent(prompt)).strip() or "Done."
 
     async def ask(self, request: str, channel: str = "spoken") -> str:
         return await asyncio.to_thread(self.ask_sync, request, channel)
@@ -157,7 +182,7 @@ class HouseholdManager:
             texts = [b["text"] for b in message.get("content", []) if "text" in b]
             has_tool = any("toolUse" in b or "toolResult" in b for b in message.get("content", []))
             if message["role"] == "user" and texts and not has_tool:
-                request = re.sub(r"^\[(typed|spoken)\]\s*", "", " ".join(texts)).strip()
+                request = re.sub(r"^\[(typed|spoken)\]\s*(\[photo attached\]\s*)?", "", " ".join(texts)).strip()
             elif message["role"] == "assistant" and texts and not has_tool and request:
                 pairs.append((request, " ".join(texts).strip()))
                 request = None
