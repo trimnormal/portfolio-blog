@@ -1,0 +1,8 @@
+FamilyApps.xcodeproj/
+Local.xcconfig
+FamilyKit/.build/
+FamilyKit/.swiftpm/
+build/
+DerivedData/
+xcuserdata/
+FamilyApps/Info.plist

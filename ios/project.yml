@@ -1,0 +1,43 @@
+# XcodeGen spec: run `xcodegen` in ios/ to make FamilyApps.xcodeproj (gitignored).
+name: FamilyApps
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+packages:
+  FamilyKit:
+    path: FamilyKit
+targets:
+  FamilyApps:
+    type: application
+    platform: iOS
+    sources: [FamilyApps]
+    dependencies:
+      - package: FamilyKit
+    info:
+      path: FamilyApps/Info.plist
+      properties:
+        CFBundleDisplayName: Family
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Voice chat with the household assistant uses the microphone.
+        NSCameraUsageDescription: Take photos of shopping or the fridge for the household assistant.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).familyapps
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_PREVIEWS: YES
+schemes:
+  FamilyApps:
+    build:
+      targets:
+        FamilyApps: all
+    run:
+      config: Debug
