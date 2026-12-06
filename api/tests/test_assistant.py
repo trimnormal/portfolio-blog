@@ -284,6 +284,8 @@ def test_apply_relays_to_the_chat_session(cfg, monkeypatch, configured):
     headers, payload = calls[0]
     assert headers[assistant.SESSION_PARAM.lower()] == "user-1-chat-" + CHAT.replace("-", "")
     assert payload == {"apply": {"proposalId": "a" * 32, "rows": rows, "dismiss": False}}
+    apply_req(cfg, {"chatId": CHAT, "proposalId": "a" * 32, "rows": [], "revision": 4}, cookies=session_cookie())
+    assert calls[1][1]["apply"]["revision"] == 4
 
 
 def test_apply_validates_and_maps_agent_errors_to_409(cfg, monkeypatch, configured):
@@ -291,7 +293,13 @@ def test_apply_validates_and_maps_agent_errors_to_409(cfg, monkeypatch, configur
     with pytest.raises(HttpError) as err:
         apply_req(cfg, {"chatId": CHAT, "proposalId": "a" * 32, "rows": []})
     assert err.value.status == 401
-    for bad in ({"proposalId": "nope", "rows": []}, {"proposalId": "a" * 32, "rows": "x"}):
+    for bad in (
+        {"proposalId": "nope", "rows": []},
+        {"proposalId": "a" * 32, "rows": "x"},
+        {"proposalId": "a" * 32, "rows": [], "revision": "2"},
+        {"proposalId": "a" * 32, "rows": [], "revision": 0},
+        {"proposalId": "a" * 32, "rows": [], "revision": True},
+    ):
         with pytest.raises(HttpError) as err:
             apply_req(cfg, {"chatId": CHAT, **bad}, cookies=session_cookie())
         assert err.value.status == 400

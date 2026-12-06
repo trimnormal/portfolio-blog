@@ -115,14 +115,16 @@ voice:  browser ─POST /api/assistant/connect─> Lambda: pre-signed wss:// URL
 - **Manager.** A Strands `Agent` on Claude via Bedrock (`MANAGER_MODEL_ID`, currently
   `us.anthropic.claude-opus-4-6-v1`, effort `low`; see [ADR 0013](./adr/0013-manager-model-opus-4-6.md)).
   Tools: kitchen list/add/update/remove, shopping list/add/check-off/remove, `kitchen_out_of`,
-  `what_do_we_need`, `view_latest_photo`, `propose_photo_changes`, `apply_photo_proposal`.
+  `what_do_we_need`, `view_latest_photo`, `propose_changes`, `revise_proposal`, `apply_proposal`.
   Deletes need `confirmed=true` on a second request.
 - **Photos.** Up to 5 per message. The browser re-encodes each through a canvas (max 1600 px,
   which drops EXIF) and POSTs it straight to the uploads bucket with a pre-signed POST
   ([ADR 0010](./adr/0010-photo-uploads-presigned-post.md)). The manager never writes straight from a
   photo: it builds a **proposal** (add / increase / decrease / remove rows checked against the
   inventory), the page renders it as an editable card, and `POST /api/assistant/apply` applies it
-  once through `KitchenStore` with no model call.
+  once through `KitchenStore` with no model call. A session has **one open draft** that photos,
+  typing and voice all add to, merging repeated items; the card follows it as it grows
+  ([ADR 0019](./adr/0019-one-open-draft-per-session.md)).
 - **Runtime lifecycle.** AgentCore reclaims a session after 300 s without requests and caps one at
   3600 s. Session state (history, proposals) lives in the microVM's memory only: an expired session
   means starting over (and re-sending photos).

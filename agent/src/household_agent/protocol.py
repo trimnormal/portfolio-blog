@@ -9,6 +9,7 @@ Agent -> client:
   {"type": "audio", "data": "<base64 PCM16>", "rate": 24000}
   {"type": "transcript", "role": "user"|"assistant", "id": "...", "text": "...", "final": bool}
   {"type": "tool", "names": ["household_manager"]}
+  {"type": "proposal", "proposal": {...}}       # the draft changed (same shape as the HTTP reply's)
   {"type": "interrupted"}                      # barge-in: drop queued playback
   {"type": "status", "text": "..."}
   {"type": "error", "text": "..."}

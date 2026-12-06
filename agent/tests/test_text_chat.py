@@ -212,8 +212,8 @@ class ApplyManager:
     def __init__(self, error=None):
         self.error, self.calls = error, []
 
-    def resolve_proposal(self, proposal_id, rows, dismiss=False):
-        self.calls.append((proposal_id, rows, dismiss))
+    def resolve_proposal(self, proposal_id, rows, dismiss=False, revision=None):
+        self.calls.append((proposal_id, rows, dismiss, revision))
         if self.error:
             raise self.error
         return {"applied": ["x"], "status": "applied"}
@@ -227,8 +227,41 @@ def test_apply_payload_resolves_the_proposal_without_a_model_call():
     assert main.handle_text(payload, ctx(token_for()), make_manager=lambda s, c: fake) == {
         "applied": {"applied": ["x"], "status": "applied"}
     }
-    assert fake.calls == [("a" * 32, [{"index": 0}], False)]
+    assert fake.calls == [("a" * 32, [{"index": 0}], False, None)]
+    main.handle_text({"apply": {**payload["apply"], "revision": 3}}, ctx(token_for()), make_manager=lambda s, c: fake)
+    main.handle_text(
+        {"apply": {**payload["apply"], "revision": True}}, ctx(token_for()), make_manager=lambda s, c: fake
+    )
+    assert [c[3] for c in fake.calls[1:]] == [3, None]
     used = ApplyManager(proposals.ProposalError("That proposal was already applied."))
     out = main.handle_text(payload, ctx(token_for()), make_manager=lambda s, c: used)
     assert out == {"error": "That proposal was already applied."}
     assert main.handle_text(payload, ctx("garbage"), make_manager=lambda s, c: fake) == {"error": "unauthorized"}
+
+
+def test_spoken_draft_changes_are_pushed_to_the_page():
+    import asyncio
+
+    class SpokenManager:
+        def __init__(self, draft):
+            self.draft = draft
+
+        def ask_with_proposal(self, request, channel="typed", images=None):
+            assert channel == "spoken"
+            return "Added the eggs.", self.draft
+
+    async def run(draft, on_draft):
+        tool_fn = main.make_household_manager_tool(SpokenManager(draft), on_draft)._tool_func
+        return await tool_fn("also three eggs")
+
+    pushed = []
+
+    async def push(draft):
+        pushed.append(draft)
+
+    async def gone(draft):
+        raise RuntimeError("socket closed")
+
+    assert asyncio.run(run({"id": "d1"}, push)) == "Added the eggs." and pushed == [{"id": "d1"}]
+    assert asyncio.run(run(None, push)) == "Added the eggs." and len(pushed) == 1
+    assert asyncio.run(run({"id": "d1"}, gone)) == "Added the eggs."  # the reply still gets spoken

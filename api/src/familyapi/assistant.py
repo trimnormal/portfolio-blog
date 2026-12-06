@@ -196,7 +196,7 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
     return json_response({"reply": result["reply"], **({"proposal": proposal} if isinstance(proposal, dict) else {})})
 
 
-# --- Photo proposals: POST /api/assistant/apply -----------------------------------------------------
+# --- Proposals: POST /api/assistant/apply -----------------------------------------------------
 # The proposal card's Apply / Dismiss. The proposal lives in the chat's agent session, which applies
 # it once through KitchenStore (no model call) and records it in the shared conversation.
 
@@ -209,7 +209,17 @@ def apply(cfg: Config, req: Request, credentials: Any = None) -> Response:
         raise HttpError(400, "proposalId is required")
     if not isinstance(rows, list) or len(rows) > 50 or not all(isinstance(r, dict) for r in rows):
         raise HttpError(400, "rows must be a list of objects")
-    payload = {"apply": {"proposalId": proposal_id, "rows": rows, "dismiss": data.get("dismiss") is True}}
+    revision = data.get("revision")
+    if revision is not None and (not isinstance(revision, int) or isinstance(revision, bool) or revision < 1):
+        raise HttpError(400, "revision must be a positive integer")
+    payload = {
+        "apply": {
+            "proposalId": proposal_id,
+            "rows": rows,
+            "dismiss": data.get("dismiss") is True,
+            **({"revision": revision} if revision is not None else {}),
+        }
+    }
     result = _relay(cfg, req, session_id, payload, credentials)
     if "applied" not in result:
         # 409: the proposal is gone or already used (not 404: CloudFront rewrites those to HTML).

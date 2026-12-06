@@ -1,4 +1,4 @@
-"""Photo proposals: building from the model's changes, applying once from the card or in words."""
+"""Proposals: the session's open draft, built from any channel, applied once from the card or in words."""
 
 import json
 
@@ -75,67 +75,187 @@ def test_apply_reports_items_deleted_since_and_bad_input(store):
     assert result["failed"] == ["eggs: no longer in the inventory"]
 
 
+def test_merge_adds_to_matching_rows_and_appends_the_rest(store):
+    proposal, _ = proposals.build(
+        [
+            {"action": "add", "name": "Greek yogurt", "quantity": 1, "unit": "tub", "location": "fridge"},
+            {"action": "increase", "item_id": store.milk["id"], "quantity": 1, "note": "2 L bottle"},
+        ],
+        store,
+    )
+    first_ids = [r["rowId"] for r in proposal.rows]
+    rows, problems = proposals.check(
+        [
+            {"action": "add", "name": "greek YOGURT", "quantity": 1, "unit": "Tub", "location": "fridge"},
+            {
+                "action": "add",
+                "name": "Greek yogurt",
+                "quantity": 1,
+                "unit": "tub",
+                "location": "fridge",
+                "expires": "2026-12-20",
+            },
+            {"action": "increase", "item_id": store.milk["id"], "quantity": 0.5, "note": "half-size"},
+            {"action": "add", "name": "eggs", "quantity": 12, "location": "fridge"},
+        ],
+        store,
+    )
+    assert problems == [] and proposal.merge(rows) == []
+    got = [(r["action"], r["name"], r["quantity"], r.get("expires", "")) for r in proposal.rows]
+    assert got == [
+        ("add", "Greek yogurt", 2, ""),  # same item, unit and location: one row
+        ("increase", "whole milk", 1.5, ""),
+        ("add", "Greek yogurt", 1, "2026-12-20"),  # a different date is a different row
+        ("add", "eggs", 12, ""),
+    ]
+    assert proposal.rows[1]["note"] == "2 L bottle; half-size"
+    assert [r["rowId"] for r in proposal.rows[:2]] == first_ids  # the card keeps its edits by rowId
+    assert len({r["rowId"] for r in proposal.rows}) == 4 and proposal.revision == 2
+
+
+def test_rows_repeated_in_one_call_merge(store):
+    proposal, _ = proposals.build([{"action": "add", "name": "lime", "quantity": 1}] * 3, store)
+    assert [(r["name"], r["quantity"]) for r in proposal.rows] == [("lime", 3)] and proposal.revision == 1
+
+
+def test_revise_edits_and_drops_rows(store):
+    proposal, _ = proposals.build(
+        [
+            {"action": "add", "name": "pickles", "quantity": 1},
+            {"action": "add", "name": "milk", "quantity": 1, "unit": "L", "location": "fridge"},
+            {"action": "decrease", "item_id": store.eggs["id"], "quantity": 2},
+        ],
+        store,
+    )
+    problems = proposal.revise(
+        [
+            {"index": 0, "drop": True},
+            {"index": 1, "name": "oat milk", "quantity": 2, "expires": "2026-12-24", "itemId": "sneaky"},
+            {"index": 2, "quantity": 3, "name": "ignored for existing items"},
+            {"index": 1, "location": "garage"},
+            {"index": 9, "quantity": 1},
+        ]
+    )
+    assert problems[0].startswith("row 1 (oat milk): location") and problems[1] == "no row 9"
+    assert [(r["action"], r["name"], r["quantity"]) for r in proposal.rows] == [
+        ("add", "oat milk", 2),
+        ("decrease", "eggs", 3),
+    ]
+    assert proposal.rows[0]["expires"] == "2026-12-24" and "itemId" not in proposal.rows[0]
+    assert proposal.revise([]) == ["edits must be a non-empty list"]
+
+
+def test_a_stale_card_cannot_apply(store):
+    proposal, _ = proposals.build([{"action": "add", "name": "lime", "quantity": 1}], store)
+    proposal.merge(proposals.check([{"action": "add", "name": "lemon", "quantity": 2}], store)[0])
+    with pytest.raises(proposals.ProposalError, match="changed since"):
+        proposals.apply(proposal, [{"index": 0}], store, "Zach", revision=1)
+    assert proposal.status == "pending"
+    result = proposals.apply(proposal, [{"index": 0}, {"index": 1}], store, "Zach", revision=2)
+    assert result["applied"] == ["added lime (1, pantry)", "added lemon (2, pantry)"]
+    with pytest.raises(proposals.ProposalError, match="already applied"):
+        proposal.merge([])
+
+
+def test_a_full_draft_reports_what_did_not_fit(store):
+    proposal, _ = proposals.build([{"action": "add", "name": f"item {n}"} for n in range(proposals.MAX_ROWS)], store)
+    problems = proposal.merge(proposals.check([{"action": "add", "name": "one more"}], store)[0])
+    assert problems == [f"one more: the proposal is full ({proposals.MAX_ROWS} rows); apply it first"]
+
+
 class Manager(HouseholdManager):
-    """A HouseholdManager without a model: just the parts the card and tools use."""
+    """A HouseholdManager whose "model" runs a scripted list of tool calls per turn."""
 
     def __init__(self, store):
         import threading
         from types import SimpleNamespace
 
         self._lock, self.store, self.actor, self.proposals = threading.Lock(), store, "Zach", {}
-        self._turn_proposal = None
-        self.agent = SimpleNamespace(
-            messages=[
-                {"role": "user", "content": [{"text": "[typed] [photo attached] add these"}]},
-                {"role": "assistant", "content": [{"text": "Here's what I see."}]},
-            ]
-        )
+        self._draft, self.draft_touched, self.latest_photos = None, False, []
+        self.turns: list = []
+        self.tools = {t.tool_name: t._tool_func for t in proposal_tools(self)}
+        manager = self
+
+        class FakeAgent(SimpleNamespace):
+            def __call__(self, prompt):
+                text = prompt if isinstance(prompt, str) else prompt[0]["text"]
+                self.messages.append({"role": "user", "content": [{"text": text}]})
+                for name, kwargs in manager.turns.pop(0):
+                    manager.last = json.loads(manager.tools[name](**kwargs))
+                self.messages.append({"role": "assistant", "content": [{"text": "ok"}]})
+                return "ok"
+
+        self.agent = FakeAgent(messages=[])
+
+    def turn(self, request, *calls, channel="typed"):
+        self.turns.append(list(calls))
+        return self.ask_with_proposal(request, channel)[1]
+
+
+def add(name, quantity=1, **kw):
+    return {"action": "add", "name": name, "quantity": quantity, **kw}
+
+
+def test_every_channel_builds_one_draft(store):
+    m = Manager(store)
+    first = m.turn("[2 photos attached] unpacking", ("propose_changes", {"changes": [add("lime"), add("lemon")]}))
+    spoken = m.turn(
+        "also three eggs",
+        ("propose_changes", {"changes": [{"action": "increase", "item_id": store.eggs["id"], "quantity": 3}]}),
+        channel="spoken",
+    )
+    again = m.turn("[photo attached]", ("propose_changes", {"changes": [add("lime")]}))
+    assert first["id"] == spoken["id"] == again["id"] and len(m.proposals) == 1
+    assert [(r["name"], r["quantity"]) for r in again["rows"]] == [("lime", 2), ("lemon", 1), ("eggs", 3)]
+    assert (first["revision"], spoken["revision"], again["revision"]) == (1, 2, 3)
+    assert m.turn("what's in the fridge?") is None  # untouched: no card update
+
+    fixed = m.turn(
+        "skip the lemon, just one lime",
+        ("revise_proposal", {"edits": [{"index": 1, "drop": True}, {"index": 0, "quantity": 1}]}),
+    )
+    assert [(r["name"], r["quantity"]) for r in fixed["rows"]] == [("lime", 1), ("eggs", 3)]
+    done = m.turn("that's everything", ("apply_proposal", {}), channel="spoken")
+    assert done["status"] == "applied"  # returned so the page can close the card
+    assert m.last["applied"] == ["added lime (1, pantry)", "eggs: 6 → 9"]
+    assert m.draft is None
+
+    later = m.turn("[photo attached]", ("propose_changes", {"changes": [add("basil")]}))
+    assert later["id"] != first["id"] and [r["name"] for r in later["rows"]] == ["basil"]
 
 
 def test_card_apply_is_recorded_in_the_conversation(store):
     m = Manager(store)
-    propose, apply_words = (t._tool_func for t in proposal_tools(m))
-    out = json.loads(propose([{"action": "increase", "item_id": store.milk["id"], "quantity": 2}]))
-    pid = out["proposal_id"]
-    assert m._turn_proposal.id == pid and out["problems"] == []
+    pid = m.turn(
+        "add these",
+        ("propose_changes", {"changes": [{"action": "increase", "item_id": store.milk["id"], "quantity": 2}]}),
+    )["id"]
+    with pytest.raises(proposals.ProposalError, match="changed since"):
+        m.resolve_proposal(pid, [{"index": 0}], revision=7)
 
-    result = m.resolve_proposal(pid, [{"index": 0}])
+    result = m.resolve_proposal(pid, [{"index": 0}], revision=1)
     assert result["status"] == "applied" and result["summary"] == "Done: whole milk: 1 L → 3 L"
-    assert m.agent.messages[-2]["content"][0]["text"] == "[typed] Applied the photo proposal from the card."
+    assert m.agent.messages[-2]["content"][0]["text"] == "[typed] Applied the proposal from the card."
     assert m.recent_exchanges()[-2:] == [
-        {"role": "user", "content": [{"text": "Applied the photo proposal from the card."}]},
+        {"role": "user", "content": [{"text": "Applied the proposal from the card."}]},
         {"role": "assistant", "content": [{"text": "Done: whole milk: 1 L → 3 L"}]},
     ]
-    # Confirming the same proposal in words afterwards can't apply it again.
-    assert "already applied" in json.loads(apply_words(pid))["error"]
-    with pytest.raises(proposals.ProposalError):
+    # Confirming in words afterwards can't apply it again: there's no open draft any more.
+    assert "no open draft" in json.loads(m.tools["apply_proposal"]())["error"]
+    with pytest.raises(proposals.ProposalError, match="already applied"):
         m.resolve_proposal(pid, [], dismiss=True)
     assert quantities(store)["whole milk"] == 3
 
 
-def test_confirming_in_words_skips_and_corrects(store):
-    m = Manager(store)
-    propose, apply_words = (t._tool_func for t in proposal_tools(m))
-    pid = json.loads(
-        propose(
-            [
-                {"action": "add", "name": "pickles", "quantity": 1},
-                {"action": "increase", "item_id": store.milk["id"], "quantity": 3},
-            ]
-        )
-    )["proposal_id"]
-    out = json.loads(apply_words(pid, skip=[0], quantities={"1": 1}))
-    assert out["applied"] == ["whole milk: 1 L → 2 L"] and out["skipped"] == ["pickles"]
-    with pytest.raises(proposals.ProposalError, match="already applied"):
-        m.resolve_proposal(pid, [{"index": 0}])
-
-
 def test_dismiss_changes_nothing(store):
     m = Manager(store)
-    propose, _ = (t._tool_func for t in proposal_tools(m))
-    pid = json.loads(propose([{"action": "remove", "item_id": store.eggs["id"]}]))["proposal_id"]
-    result = m.resolve_proposal(pid, [{"index": 0}], dismiss=True)
-    assert result["status"] == "dismissed" and result["applied"] == []
+    pid = m.turn("x", ("propose_changes", {"changes": [{"action": "remove", "item_id": store.eggs["id"]}]}))["id"]
+    m.turn("also a lime", ("propose_changes", {"changes": [add("lime")]}))
+    with pytest.raises(proposals.ProposalError, match="changed since"):
+        m.resolve_proposal(pid, [], dismiss=True, revision=1)  # don't throw away rows the card never showed
+    result = m.resolve_proposal(pid, [], dismiss=True, revision=2)
+    assert result["status"] == "dismissed" and result["skipped"] == ["eggs", "lime"]
     assert quantities(store) == {"whole milk": 1, "eggs": 6}
     with pytest.raises(proposals.ProposalError, match="expired"):
         m.resolve_proposal("f" * 32, [])
+    assert "no open draft" in json.loads(m.tools["revise_proposal"](edits=[{"index": 0}]))["error"]

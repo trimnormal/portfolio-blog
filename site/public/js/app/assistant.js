@@ -212,6 +212,9 @@ async function uploadPhoto(blob) {
 // --- Proposal card -----------------------------------------------------------------------------
 // For photos, the assistant proposes changes instead of making them. Each row has a checkbox and
 // editable fields; Apply sends only the ticked rows, and the agent applies them once.
+// The session has one open draft that photos, typing and voice all add to, so the same proposal
+// arrives again as it grows: its card is replaced, keeping the rows' ticks and edits (by rowId),
+// and Apply names the revision it showed so rows it never showed can't be applied.
 
 const LOCATIONS = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
 const ACTION_LABELS = { add: 'Add', increase: 'Add to', decrease: 'Use from', remove: 'Remove' };
@@ -233,6 +236,7 @@ function proposalRow(row) {
   const head = make('label', { className: 'row-pick' }, pick, make('span', { className: 'row-action', textContent: ACTION_LABELS[row.action] }));
   li.append(head);
   const fields = {};
+  const dirty = new Set(); // fields the person changed: kept when the card is redrawn
   const qty = () => {
     const input = make('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: fmt(row.quantity), className: 'row-qty' });
     input.setAttribute('aria-label', `Amount for ${row.name}`);
@@ -256,11 +260,40 @@ function proposalRow(row) {
   }
   if (row.note) li.append(make('span', { className: 'row-note meta', textContent: row.note }));
   pick.addEventListener('change', () => li.classList.toggle('unpicked', !pick.checked));
-  return { li, pick, fields, row };
+  for (const [key, input] of Object.entries(fields)) input.addEventListener('input', () => dirty.add(key));
+  return { li, pick, fields, dirty, row };
 }
 
+const cards = new Map(); // proposal id -> { card, rows, finish }
+
 function renderProposal(proposal) {
+  const prev = cards.get(proposal.id);
+  if (proposal.status !== 'pending') {
+    // Applied or dismissed in words: close the card the page already shows.
+    if (prev && !prev.card.classList.contains('done')) {
+      prev.finish(proposal.status === 'applied' ? 'Applied.' : 'Dismissed. Nothing changed.');
+    }
+    return;
+  }
   const rows = proposal.rows.map(proposalRow);
+  let focusTarget = null;
+  if (prev) {
+    const kept = new Map(prev.rows.map((r) => [r.row.rowId, r]));
+    for (const r of rows) {
+      const old = kept.get(r.row.rowId);
+      if (!old) continue;
+      r.pick.checked = old.pick.checked;
+      r.li.classList.toggle('unpicked', !r.pick.checked);
+      if (old.pick === document.activeElement) focusTarget = r.pick;
+      for (const [key, input] of Object.entries(r.fields)) {
+        if (old.fields[key] === document.activeElement) focusTarget = input;
+        // Keep an edit unless the draft changed that value since (e.g. a second sighting added one).
+        if (!old.dirty.has(key) || String(old.row[key] ?? '') !== String(r.row[key] ?? '')) continue;
+        input.value = old.fields[key].value;
+        r.dirty.add(key);
+      }
+    }
+  }
   const apply = make('button', { type: 'button', className: 'proposal-apply' });
   const dismiss = make('button', { type: 'button', textContent: 'Dismiss' });
   const result = make('p', { className: 'proposal-result' });
@@ -322,12 +355,23 @@ function renderProposal(proposal) {
     apply.disabled = dismiss.disabled = true;
     result.textContent = dismissing ? 'Dismissing…' : 'Saving…';
     try {
-      const body = { chatId, proposalId: proposal.id, rows: selected, ...(dismissing ? { dismiss: true } : {}) };
+      const body = {
+        chatId,
+        proposalId: proposal.id,
+        revision: proposal.revision,
+        rows: selected,
+        ...(dismissing ? { dismiss: true } : {}),
+      };
       const res = await api('POST', '/api/assistant/apply', body);
       finish(res.status === 'dismissed' ? 'Dismissed. Nothing changed.' : res.summary);
     } catch (err) {
       if (/already|expired/i.test(err.message)) finish(err.message);
-      else {
+      else if (/changed since/i.test(err.message)) {
+        // A photo or request added to the draft meanwhile; its updated card is on the way.
+        result.textContent = err.message;
+        count();
+        dismiss.disabled = false;
+      } else {
         result.textContent = `Couldn't save (${err.message}). Try again.`;
         count();
         dismiss.disabled = false;
@@ -337,8 +381,11 @@ function renderProposal(proposal) {
   apply.addEventListener('click', () => { touch(); send(false); });
   dismiss.addEventListener('click', () => { touch(); send(true); });
 
+  if (prev) prev.card.remove();
+  cards.set(proposal.id, { card, rows, finish });
   transcriptEl.append(card);
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  if (focusTarget) focusTarget.focus();
 }
 
 // --- Text chat -------------------------------------------------------------------------------
@@ -468,6 +515,9 @@ function handleVoiceFrame(msg) {
     case 'tool':
       toolBusy = true;
       refreshVoiceState();
+      break;
+    case 'proposal':
+      renderProposal(msg.proposal);
       break;
     case 'interrupted':
       playbackNode.port.postMessage({ type: 'clear' });
