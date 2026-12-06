@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v7 # tests/test_edge_compat.py runs the CloudFront function in Node
         with:
           node-version: 24
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
       - name: API tests
         working-directory: api
         run: uv run --group dev pytest -q
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
       - name: Agent tests
         working-directory: agent
         run: uv run pytest -q
@@ -63,5 +63,7 @@ jobs:
         run: terraform -chdir=terraform fmt -check -recursive
       - name: validate (no backend, no credentials)
         run: |
+          # agent.tf hashes build/agent.zip; validate only checks config, so an empty stand-in will do.
+          mkdir -p build && touch build/agent.zip
           terraform -chdir=terraform init -backend=false -input=false
           terraform -chdir=terraform validate

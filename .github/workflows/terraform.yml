@@ -38,7 +38,7 @@ jobs:
       changes: ${{ steps.plan.outputs.changes }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.17.3"
@@ -83,7 +83,7 @@ jobs:
     environment: production # requires the owner's approval
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.17.3"
