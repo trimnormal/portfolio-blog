@@ -20,8 +20,11 @@ cp agent_main.py "$OUT/"
 
 find "$OUT" -name __pycache__ -prune -exec rm -rf {} +
 # Console scripts embed the build machine's interpreter path (differs per machine/venv, useless on
-# AgentCore, which runs agent_main.py), and RECORD files hash them: drop both for reproducible zips.
-rm -rf "$OUT/bin"
+# AgentCore), and RECORD files hash them: drop both for reproducible zips. The one exception is
+# opentelemetry-instrument, the ADOT launcher the runtime's entry point names (terraform/agent.tf):
+# keep it with a portable shebang.
+find "$OUT/bin" -type f ! -name opentelemetry-instrument -delete
+sed -i.bak '1s|^#!.*|#!/usr/bin/env python3|' "$OUT/bin/opentelemetry-instrument" && rm "$OUT/bin/opentelemetry-instrument.bak"
 find "$OUT" -path '*.dist-info/RECORD' -delete
 # AgentCore needs 644 files / 755 dirs; fixed mtimes keep the zip byte-identical across builds.
 find "$OUT" -type d -exec chmod 755 {} +
