@@ -1,7 +1,7 @@
 ---
 title: Trace the household agent with ADOT and AgentCore Observability
 summary: The agent runs under the AWS Distro for OpenTelemetry, with runtime traces and logs delivered through Terraform and spans kept for 14 days in the agent's own log group.
-status: Proposed
+status: Accepted
 date: 2026-12-06
 ---
 

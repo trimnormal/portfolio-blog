@@ -310,9 +310,7 @@ ul.suggestions button { min-height: 2.5rem; margin-left: 0.3rem; }
 table.adrs .num { white-space: nowrap; font-family: "Courier New", Courier, monospace; }
 .adr-status { font-family: "Courier New", Courier, monospace; text-transform: uppercase; font-size: 0.85em; }
 .adr-accepted { color: #070; }
-.adr-proposed { color: #a60; }
 .adr-deprecated, .adr-superseded { color: var(--muted); text-decoration: line-through; }
 @media (prefers-color-scheme: dark) {
   .adr-accepted { color: #6c6; }
-  .adr-proposed { color: #fb5; }
 }

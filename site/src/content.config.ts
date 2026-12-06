@@ -25,7 +25,7 @@ const docs = defineCollection({
     /** Position in the docs nav (sections only). */
     order: z.number().optional(),
     // ADRs only (docs/adr/NNNN-*.md).
-    status: z.enum(['Proposed', 'Accepted', 'Deprecated', 'Superseded']).optional(),
+    status: z.enum(['Accepted', 'Deprecated', 'Superseded']).optional(),
     date: z.coerce.date().optional(),
     supersededBy: z.string().optional(),
   }),

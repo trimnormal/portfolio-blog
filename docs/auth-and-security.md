@@ -164,6 +164,11 @@ response-headers policies). See [ADR 0005](./adr/0005-strict-csp-no-inline.md).
 **TLS:** viewers need TLS 1.3 (`TLSv1.3_2025`), which gives hybrid post-quantum key exchange
 (X25519MLKEM768) ([ADR 0015](./adr/0015-tls-1-3-only.md)).
 
+**Geo restriction:** the distribution refuses viewers in `geo_blocked_countries` (Russia, Iran and
+North Korea by default, `terraform/variables.tf`) with CloudFront's 403, before WAF or any function
+runs ([ADR 0018](./adr/0018-geo-blocklist.md)). It's noise reduction, not a security boundary: a VPN
+gets around it.
+
 ## Infrastructure
 
 - Buckets are private with all Block Public Access settings on and `BucketOwnerEnforced`. The site

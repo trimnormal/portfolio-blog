@@ -1,7 +1,7 @@
 ---
 title: Short decision in the active voice
 summary: One sentence: what was decided.
-status: Proposed # Proposed | Accepted | Deprecated | Superseded
+status: Accepted # Accepted | Deprecated | Superseded (the PR is the proposal)
 date: 2026-01-01
 # supersededBy: adr/00NN-new-decision   (when Superseded)
 ---
