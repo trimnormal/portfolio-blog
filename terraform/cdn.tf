@@ -161,8 +161,8 @@ resource "aws_cloudfront_distribution" "site" {
   # and the CloudFront Functions. Blocked viewers get CloudFront's own 403 (ADR 0017).
   restrictions {
     geo_restriction {
-      restriction_type = "whitelist"
-      locations        = var.geo_allowed_countries
+      restriction_type = "blacklist"
+      locations        = var.geo_blocked_countries
     }
   }
 

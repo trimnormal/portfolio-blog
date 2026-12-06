@@ -29,7 +29,7 @@ browser ──https──> uploads bucket     photo uploads, pre-signed POST fro
 | Family app pages | `site/src/pages/app/`, `site/public/js/app/` | same bucket, `/app/*` behavior | Plain HTML + vanilla JS modules, no framework. |
 | Edge functions | `terraform/cf-functions/*.js` | `cdn.tf` | `viewer-request`, `viewer-response`, `app-gate`. CloudFront Functions JS 2.0. |
 | WAF | | `waf.tf` | AWS common + known-bad-inputs rule groups, 1000 req / 5 min / IP. |
-| Geo restriction | | `cdn.tf` | CloudFront allowlist, `geo_allowed_countries` (GB, US, CA, MX, NZ, EU); others get 403 ([ADR 0017](./adr/0017-geo-allowlist.md)). |
+| Geo restriction | | `cdn.tf` | CloudFront blocklist, `geo_blocked_countries` (RU, IR, KP); they get 403 ([ADR 0017](./adr/0017-geo-blocklist.md)). |
 | HTTP API | `api/src/familyapi/` | `api.tf` | Python 3.13 Lambda behind API Gateway HTTP API (`ANY /api/{proxy+}`). Stdlib + boto3 only ([ADR 0012](./adr/0012-stdlib-only-lambda.md)). |
 | Data | `familyapi/kitchen.py`, `shopping.py` | `api.tf` | DynamoDB `family-apps`, on-demand, PITR, deletion protection. |
 | Sign-in | `familyapi/auth.py`, `session.py` | `auth.tf`, `ses.tf` | Cognito user pool (Essentials), managed login at `auth.<domain>`. |
