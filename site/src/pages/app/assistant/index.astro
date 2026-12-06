@@ -5,7 +5,8 @@ import App from '../../../layouts/App.astro';
   <h1>Household assistant</h1>
   <p class="meta">
     Type a question, or start a voice chat. It can check and update the kitchen inventory:
-    "we're out of milk", "what's expiring this week?"
+    "we're out of milk", "what's expiring this week?", or send a photo of your shopping and
+    say "add these to the pantry".
   </p>
 
   <div id="transcript" class="transcript" aria-live="polite">
@@ -15,7 +16,13 @@ import App from '../../../layouts/App.astro';
   <form id="text-form" class="text-form" autocomplete="off">
     <label for="text-input" class="visually-hidden">Message</label>
     <input id="text-input" maxlength="2000" placeholder="Type a message, e.g. add a dozen eggs to the fridge" />
+    <input id="photo-input" type="file" accept="image/*" capture="environment" hidden />
+    <button type="button" id="photo-btn" title="Attach a photo">&#128247; Photo</button>
     <button type="submit" id="send-btn">Send</button>
+    <span id="photo-chip" class="photo-chip" hidden>
+      <img id="photo-preview" alt="Photo to send" />
+      <button type="button" id="photo-remove" title="Remove photo">&#10005;</button>
+    </span>
   </form>
 
   <section class="voice-panel" aria-label="Voice chat">

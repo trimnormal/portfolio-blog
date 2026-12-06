@@ -20,10 +20,12 @@ from strands.bidi.agent import BidiAgent
 from strands.bidi.models import BedrockNovaSonicModel
 from strands.bidi.types.media import AudioDelta
 
+from familyapi.assistant import owns_upload
 from familyapi.kitchen import KitchenStore
 
 from . import protocol, ticket
 from .manager import HouseholdManager
+from .photos import load as load_photo
 
 logger = logging.getLogger("household_agent")
 app = BedrockAgentCoreApp()
@@ -35,8 +37,9 @@ IDLE_TIMEOUT_S = int(os.environ.get("IDLE_TIMEOUT_S", "120"))
 
 SYSTEM_PROMPT = """You are the voice of a family's household assistant. You are talking with {name}.
 Keep replies short and conversational: one or two sentences, spoken aloud.
-For anything about the household (kitchen and pantry stock, what's expiring, shopping, chores),
-use the household_manager tool with a clear request in plain words.
+For anything about the household (kitchen and pantry stock, what's expiring, shopping, chores, or
+a photo they've shared in the chat), use the household_manager tool with a clear request in plain
+words. You can't see photos yourself; the household manager can.
 Always say a short phrase out loud first, before calling the tool, such as "One sec, checking." or
 "Okay, adding that now." so the family member isn't left in silence while it works.
 Never invent inventory details; only report what the tool returns.
@@ -135,10 +138,21 @@ def handle_text(payload, context, make_manager=session_manager) -> dict:
     if isinstance(payload, dict) and payload.get("warm") is True:
         return {"warm": True}  # page opened: the session (microVM) is now started; no model call
     text = payload.get("text") if isinstance(payload, dict) else None
-    if not isinstance(text, str) or not text.strip():
+    image_key = payload.get("imageKey") if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not (text.strip() or image_key):
         return {"error": "text is required"}
+    image = None
+    if image_key is not None:
+        if not owns_upload(session_id, image_key):  # only photos uploaded for this session
+            return {"error": "unauthorized"}
+        try:
+            image = load_photo(image_key)
+        except Exception:
+            logger.exception("photo load failed")
+            return {"error": "I couldn't open that photo. Please try again."}
     try:
-        reply = make_manager(session_id, caller).ask_sync(text.strip()[:MAX_TEXT_CHARS], "typed")
+        request = text.strip()[:MAX_TEXT_CHARS] or "What's in this photo?"
+        reply = make_manager(session_id, caller).ask_sync(request, "typed", image=image)
     except Exception:
         logger.exception("text chat failed")
         return {"error": "The household manager is unavailable right now."}

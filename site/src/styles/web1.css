@@ -201,3 +201,8 @@ table.stack th { text-align: left; white-space: nowrap; background: var(--code-b
 }
 .settings { margin-top: 1rem; font-size: 0.95rem; }
 .settings label { display: block; margin-top: 0.4rem; }
+
+/* Assistant photos */
+.photo-chip { display: inline-flex; align-items: center; gap: 0.3rem; border: 2px groove var(--rule); padding: 0.15rem; }
+.photo-chip img { height: 3rem; width: auto; display: block; }
+.transcript .line-photo { display: block; max-width: min(16rem, 70%); max-height: 12rem; margin: 0.3rem 0; border: 2px ridge var(--rule); }

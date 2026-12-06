@@ -120,6 +120,11 @@ data "aws_iam_policy_document" "agent" {
     resources = [aws_dynamodb_table.family.arn]
   }
   statement {
+    sid       = "ReadPhotoUploads"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.uploads.arn}/uploads/*"]
+  }
+  statement {
     sid       = "SessionKey"
     actions   = ["ssm:GetParameter"]
     resources = [aws_ssm_parameter.api_secrets.arn]
@@ -195,6 +200,7 @@ resource "aws_bedrockagentcore_agent_runtime" "household" {
     MANAGER_MODEL_ID = local.manager_model_id
     MANAGER_EFFORT   = "low"
     IDLE_TIMEOUT_S   = "120"
+    UPLOADS_BUCKET   = aws_s3_bucket.uploads.id
   }
 
   depends_on = [aws_iam_role_policy.agent]

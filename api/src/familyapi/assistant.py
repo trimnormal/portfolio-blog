@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.request
 import uuid
 from typing import Any
@@ -127,8 +128,11 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
     session_id = chat_session_id(req, data)
     warm = data.get("warm") is True  # page opened: start the chat's session ahead of the first message
     text = data.get("text")
+    image_key = data.get("imageKey")
+    if image_key is not None and not owns_upload(session_id, image_key):
+        raise HttpError(400, "imageKey is not a photo from this chat")
     if not warm:
-        if not isinstance(text, str) or not text.strip():
+        if not isinstance(text, str) or not (text.strip() or image_key):
             raise HttpError(400, "text is required")
         if len(text) > MAX_TEXT_CHARS:
             raise HttpError(400, f"text must be at most {MAX_TEXT_CHARS} characters")
@@ -140,7 +144,8 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
     )
     try:
         result = signed_invoke(runtime_arn, cfg.region, session_id, {TICKET_PARAM: ticket},
-                               {"warm": True} if warm else {"text": text.strip()}, credentials or _credentials())
+                               {"warm": True} if warm else {"text": text.strip(), **({"imageKey": image_key} if image_key else {})},
+                               credentials or _credentials())
     except (OSError, ValueError) as exc:  # network, HTTP error, bad JSON
         print(json.dumps({"level": "error", "event": "assistant_invoke_failed", "error": type(exc).__name__}))
         raise HttpError(502, "The assistant didn't answer. Please try again.") from exc
@@ -149,3 +154,44 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
     if "reply" not in result:
         raise HttpError(502, result.get("error") or "The assistant didn't answer. Please try again.")
     return json_response({"reply": result["reply"]})
+
+
+# --- Photos: POST /api/assistant/upload-url ---------------------------------------------------------
+# Uploads can't go through CloudFront/WAF (the managed rules block bodies over 8 KB), so the browser
+# POSTs straight to a private bucket with a pre-signed POST whose policy pins the exact key (under the
+# page's session), JPEG only, and a size cap. The agent only reads keys under the caller's session.
+
+UPLOAD_MAX_BYTES = 4 * 1024 * 1024
+UPLOAD_TTL_SECONDS = 120
+_UPLOAD_KEY = re.compile(r"^uploads/(?P<session>[A-Za-z0-9-]+)/[0-9a-f]{32}\.jpg$")
+
+
+def upload_key(session_id: str) -> str:
+    return f"uploads/{session_id}/{uuid.uuid4().hex}.jpg"
+
+
+def owns_upload(session_id: str, key: Any) -> bool:
+    match = _UPLOAD_KEY.match(key) if isinstance(key, str) else None
+    return bool(match) and match.group("session") == session_id
+
+
+def _s3():
+    import boto3
+    from botocore.config import Config as BotoConfig
+
+    return boto3.client("s3", region_name="us-east-1", config=BotoConfig(signature_version="s3v4"))
+
+
+def upload_url(cfg: Config, req: Request, s3: Any = None) -> Response:
+    bucket = os.environ.get("UPLOADS_BUCKET", "")
+    if not bucket:
+        raise HttpError(503, "Photo uploads are not configured")
+    key = upload_key(chat_session_id(req, req.json()))
+    post = (s3 or _s3()).generate_presigned_post(
+        Bucket=bucket,
+        Key=key,
+        Fields={"Content-Type": "image/jpeg"},
+        Conditions=[{"Content-Type": "image/jpeg"}, ["content-length-range", 1, UPLOAD_MAX_BYTES]],
+        ExpiresIn=UPLOAD_TTL_SECONDS,
+    )
+    return json_response({"url": post["url"], "fields": post["fields"], "key": key, "maxBytes": UPLOAD_MAX_BYTES})

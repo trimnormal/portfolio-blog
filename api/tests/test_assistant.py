@@ -151,3 +151,42 @@ def test_message_warm_up_relays_without_text(cfg, monkeypatch, configured):
     monkeypatch.setattr(assistant, "_post", lambda url, headers, body: seen.append(json.loads(body)) or {"warm": True})
     resp = message(cfg, {"warm": True, "chatId": CHAT}, cookies=session_cookie())
     assert json.loads(resp.body) == {"warm": True} and seen == [{"warm": True}]
+
+
+
+# --- Photos --------------------------------------------------------------------------------------
+
+def upload_url(cfg, chat_id=CHAT):
+    event = make_event("POST", "/api/assistant/upload-url", cookies=session_cookie(), headers=ORIGIN, body={"chatId": chat_id})
+    return dispatch(cfg, Request.from_event(event))
+
+
+def test_upload_url_is_a_restricted_presigned_post(cfg, monkeypatch):
+    import base64
+    import json
+    import boto3
+    monkeypatch.setenv("UPLOADS_BUCKET", "test-uploads")
+    s3 = boto3.client("s3", region_name="us-east-1", aws_access_key_id="AKIDEXAMPLE", aws_secret_access_key="secret")
+    monkeypatch.setattr(assistant, "_s3", lambda: s3)
+    body = json.loads(upload_url(cfg).body)
+    sid = "user-1-chat-" + CHAT.replace("-", "")
+    assert body["key"].startswith(f"uploads/{sid}/") and body["key"].endswith(".jpg")
+    assert assistant.owns_upload(sid, body["key"])
+    policy = json.loads(base64.b64decode(body["fields"]["policy"]))
+    assert {"key": body["key"]} in policy["conditions"]
+    assert {"Content-Type": "image/jpeg"} in policy["conditions"]
+    assert ["content-length-range", 1, assistant.UPLOAD_MAX_BYTES] in policy["conditions"]
+
+
+def test_message_accepts_only_this_chats_photos(cfg, sent):
+    import json
+    sid = "user-1-chat-" + CHAT.replace("-", "")
+    mine = f"uploads/{sid}/{'a' * 32}.jpg"
+    message(cfg, {"text": "add these", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())
+    assert json.loads(sent[-1][2]) == {"text": "add these", "imageKey": mine}
+    message(cfg, {"text": "", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())  # photo alone is fine
+    for bad in (f"uploads/user-2-chat-{'b' * 32}/{'a' * 32}.jpg",  # someone else's session
+                f"uploads/{sid}/../x.jpg", "uploads/x.png", 123):
+        with pytest.raises(HttpError) as err:
+            message(cfg, {"text": "hi", "chatId": CHAT, "imageKey": bad}, cookies=session_cookie())
+        assert err.value.status == 400
