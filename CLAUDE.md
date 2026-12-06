@@ -41,6 +41,11 @@ CI (`.github/workflows/`):
   - Both roles trust only `repo:<owner>@<id>/<repo>@<id>:environment:<name>`.
   - The account ID is masked in the logs, and plans are never uploaded as artifacts.
 - **`deploy-site.yml`** runs on `main` for `site/**`. **`checkov.yml`** runs on `terraform/**`.
+- **`main` is protected, admins included:**
+  - Changes land through PRs only (0 approvals needed).
+  - The `ci` checks `api`, `agent`, `site` and `terraform` must pass, and the branch must be up to date with `main`.
+  - No force-pushes or deletion.
+  - Push to a branch and open a PR. Never push to `main`.
 - Role ARNs and other deploy settings are Actions **secrets** (`TF_PLAN_ROLE_ARN`, `TF_APPLY_ROLE_ARN`, …), so they're masked in logs.
 
 ## Architecture
