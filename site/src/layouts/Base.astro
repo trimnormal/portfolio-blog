@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import '../styles/web1.css';
+import { buildDate, builtFrom, sourceUrl } from '../lib/build-info';
 
 interface Props {
   title: string;
@@ -22,7 +23,6 @@ const {
 const siteName = 'zacharycorbishley.com';
 const fullTitle = title === siteName ? title : `${title} | ${siteName}`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
-const buildDate = new Date().toISOString().slice(0, 10);
 // Share card (LinkedIn, Slack, iMessage...). Regenerate with `node scripts/og-card.mjs`.
 // The ?v= content hash makes LinkedIn/Slack re-fetch the image whenever it changes (they cache by URL).
 // Read from the project root (import.meta.url points into the build output once bundled).
@@ -54,7 +54,7 @@ const ogImage = new URL(`/images/og-card.png?v=${createHash('sha256').update(ogC
   <body>
     <header>
       <p class="site-title"><a href="/">{siteName}</a></p>
-      <p class="tagline">notes on cloud architecture &amp; AI engineering, styled like it's 1998 (the year I was born)</p>
+      <p class="tagline">notes on cloud architecture &amp; AI engineering, styled like it's 1998</p>
       <nav aria-label="Site">
         [ <a href="/">home</a>
         | <a href="/blog/">blog</a>
@@ -74,8 +74,8 @@ const ogImage = new URL(`/images/og-card.png?v=${createHash('sha256').update(ogC
     <footer>
       <hr />
       <p>
-        Last built {buildDate}. Plain HTML, served from a private S3 bucket through CloudFront.
-        <a href="https://github.com/trimnormal/portfolio-blog">View source</a>.
+        Last built {buildDate}{builtFrom && <> from <a href={builtFrom.href}>{builtFrom.label}</a></>}.
+        Plain HTML, served from a private S3 bucket through CloudFront. <a href={sourceUrl}>View source</a>.
       </p>
       <p>Best viewed in any browser at any resolution.</p>
     </footer>

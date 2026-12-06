@@ -1,12 +1,12 @@
 name: deploy-site
 
+# Deploys only commits that passed CI: ci (green on main) -> release (CalVer tag) -> deploy-site.
+# The footer links to that release, so the tag has to exist before the site is built.
 on:
-  push:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'site/**'
-      - 'scripts/deploy-site.sh'
-      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,9 +19,22 @@ concurrency:
 
 jobs:
   deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0 # tags, so the build can find this commit's release
+
+      - name: Find this commit's release
+        id: release
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(git tag --points-at HEAD | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v7
         with:
@@ -39,6 +52,8 @@ jobs:
 
       - name: Build and deploy
         env:
+          SITE_RELEASE: ${{ steps.release.outputs.tag }}
+          SITE_COMMIT: ${{ steps.release.outputs.commit }}
           SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
           DISTRIBUTION_ID: ${{ secrets.DISTRIBUTION_ID }}
         run: scripts/deploy-site.sh

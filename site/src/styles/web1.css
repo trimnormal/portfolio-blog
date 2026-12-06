@@ -89,8 +89,12 @@ ul.posts .meta { display: inline-block; min-width: 11ch; }
 }
 
 .badges { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+/* Classic 88x31 buttons: two lines of 9px text fit inside the borders; anything longer is clipped. */
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
   width: 88px;
   height: 31px;
   box-sizing: border-box;

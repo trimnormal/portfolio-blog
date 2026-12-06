@@ -41,7 +41,7 @@ CI (`.github/workflows/`):
   - If the plan has changes, the **apply** job waits for **your approval** in environment `production`, then applies with `github-terraform-apply` (admin).
   - Both roles trust only `repo:<owner>@<id>/<repo>@<id>:environment:<name>`.
   - The account ID is masked in the logs, and plans are never uploaded as artifacts.
-- **`deploy-site.yml`** runs on `main` for `site/**`. **`checkov.yml`** runs on `terraform/**`.
+- **`deploy-site.yml`** runs after every successful `release` on `main` (`ci` green → CalVer tag → deploy), so only commits that passed CI get deployed. The footer's "Last built … from vYYYY.MM.DD" links to that release (`site/src/lib/build-info.ts`, fed `SITE_RELEASE`/`SITE_COMMIT`). **`checkov.yml`** runs on `terraform/**`.
 - **`release.yml`** runs after each green `ci` run from a push to `main`: it tags the commit with a CalVer tag (`vYYYY.MM.DD`, then `.2`, `.3`… the same day) and creates a GitHub release with generated notes.
 - **`main` is protected, admins included:**
   - Changes land through PRs only (0 approvals needed).
