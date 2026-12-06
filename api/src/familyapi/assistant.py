@@ -130,47 +130,81 @@ def signed_invoke(
     return _post(url, dict(request.headers.items()), body)
 
 
-def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
+MAX_PHOTOS = 5
+_PROPOSAL_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _relay(cfg: Config, req: Request, session_id: str, payload: dict[str, Any], credentials: Any) -> dict[str, Any]:
+    """Send one request to the chat's AgentCore session, with a ticket bound to that session."""
     assert req.user is not None
     runtime_arn = os.environ.get("AGENT_RUNTIME_ARN", "")
     if not runtime_arn:
         raise HttpError(503, "Assistant is not configured")
-
-    data = req.json()
-    session_id = chat_session_id(req, data)
-    warm = data.get("warm") is True  # page opened: start the chat's session ahead of the first message
-    text = data.get("text")
-    image_key = data.get("imageKey")
-    if image_key is not None and not owns_upload(session_id, image_key):
-        raise HttpError(400, "imageKey is not a photo from this chat")
-    if not warm:
-        if not isinstance(text, str) or not (text.strip() or image_key):
-            raise HttpError(400, "text is required")
-        if len(text) > MAX_TEXT_CHARS:
-            raise HttpError(400, f"text must be at most {MAX_TEXT_CHARS} characters")
-
     ticket = session.sign(
         {"sub": req.user["sub"], "name": req.user.get("name") or "", "conv": session_id},
         cfg.session_key,
         TICKET_TTL_SECONDS,
     )
     try:
-        result = signed_invoke(
-            runtime_arn,
-            cfg.region,
-            session_id,
-            {TICKET_PARAM: ticket},
-            {"warm": True} if warm else {"text": text.strip(), **({"imageKey": image_key} if image_key else {})},
-            credentials or _credentials(),
+        return signed_invoke(
+            runtime_arn, cfg.region, session_id, {TICKET_PARAM: ticket}, payload, credentials or _credentials()
         )
     except (OSError, ValueError) as exc:  # network, HTTP error, bad JSON
         print(json.dumps({"level": "error", "event": "assistant_invoke_failed", "error": type(exc).__name__}))
         raise HttpError(502, "The assistant didn't answer. Please try again.") from exc
+
+
+def image_keys(data: dict[str, Any], session_id: str) -> list[str]:
+    """Up to MAX_PHOTOS distinct photo keys, all uploaded for this chat (imageKey: older pages)."""
+    keys = data.get("imageKeys", [data["imageKey"]] if data.get("imageKey") is not None else [])
+    if not isinstance(keys, list) or len(keys) > MAX_PHOTOS:
+        raise HttpError(400, f"imageKeys must be a list of at most {MAX_PHOTOS} photos")
+    if len(set(map(str, keys))) != len(keys) or not all(owns_upload(session_id, k) for k in keys):
+        raise HttpError(400, "imageKeys must be distinct photos from this chat")
+    return keys
+
+
+def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
+    data = req.json()
+    session_id = chat_session_id(req, data)
+    warm = data.get("warm") is True  # page opened: start the chat's session ahead of the first message
+    text = data.get("text")
+    keys = image_keys(data, session_id)
+    if not warm:
+        if not isinstance(text, str) or not (text.strip() or keys):
+            raise HttpError(400, "text is required")
+        if len(text) > MAX_TEXT_CHARS:
+            raise HttpError(400, f"text must be at most {MAX_TEXT_CHARS} characters")
+
+    payload = {"warm": True} if warm else {"text": text.strip(), **({"imageKeys": keys} if keys else {})}
+    result = _relay(cfg, req, session_id, payload, credentials)
     if warm and result.get("warm") is True:
         return json_response({"warm": True})
     if "reply" not in result:
         raise HttpError(502, result.get("error") or "The assistant didn't answer. Please try again.")
-    return json_response({"reply": result["reply"]})
+    proposal = result.get("proposal")
+    return json_response({"reply": result["reply"], **({"proposal": proposal} if isinstance(proposal, dict) else {})})
+
+
+# --- Photo proposals: POST /api/assistant/apply -----------------------------------------------------
+# The proposal card's Apply / Dismiss. The proposal lives in the chat's agent session, which applies
+# it once through KitchenStore (no model call) and records it in the shared conversation.
+
+
+def apply(cfg: Config, req: Request, credentials: Any = None) -> Response:
+    data = req.json()
+    session_id = chat_session_id(req, data)
+    proposal_id, rows = data.get("proposalId"), data.get("rows", [])
+    if not isinstance(proposal_id, str) or not _PROPOSAL_ID.match(proposal_id):
+        raise HttpError(400, "proposalId is required")
+    if not isinstance(rows, list) or len(rows) > 50 or not all(isinstance(r, dict) for r in rows):
+        raise HttpError(400, "rows must be a list of objects")
+    payload = {"apply": {"proposalId": proposal_id, "rows": rows, "dismiss": data.get("dismiss") is True}}
+    result = _relay(cfg, req, session_id, payload, credentials)
+    if "applied" not in result:
+        # 409: the proposal is gone or already used (not 404: CloudFront rewrites those to HTML).
+        raise HttpError(409, result.get("error") or "The assistant didn't answer. Please try again.")
+    return json_response(result["applied"])
 
 
 # --- Photos: POST /api/assistant/upload-url ---------------------------------------------------------

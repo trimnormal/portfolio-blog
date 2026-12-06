@@ -23,7 +23,7 @@ from strands.bidi.agent import BidiAgent
 from strands.bidi.models import BedrockNovaSonicModel
 from strands.bidi.types.media import AudioDelta
 
-from . import protocol, ticket
+from . import proposals, protocol, ticket
 from .manager import HouseholdManager
 from .photos import load as load_photo
 
@@ -94,6 +94,7 @@ def build_voice_agent(caller: ticket.Caller, manager: HouseholdManager) -> BidiA
 # the voice chat will later connect to.
 
 MAX_TEXT_CHARS = 2000
+MAX_PHOTOS = 5
 SESSION_HEADER = "x-amzn-bedrock-agentcore-runtime-session-id"
 _SESSIONS: dict[str, tuple[HouseholdManager, float]] = {}
 SESSION_TTL_S = 30 * 60
@@ -131,33 +132,58 @@ def caller_for_session(token: str | None, session_id: str | None) -> ticket.Call
 # --- Text chat: HTTP invocations (POST /invocations), relayed by the API Lambda -------------------
 
 
+def photo_keys(payload: dict) -> list[str] | None:
+    """The message's photo keys (imageKeys, or the older single imageKey); None if malformed."""
+    keys = payload.get("imageKeys", [payload["imageKey"]] if payload.get("imageKey") else [])
+    if not isinstance(keys, list) or len(keys) > MAX_PHOTOS or len(set(map(str, keys))) != len(keys):
+        return None
+    return keys
+
+
 def handle_text(payload, context, make_manager=session_manager) -> dict:
     session_id = getattr(context, "session_id", None)
     caller = caller_for_session(_header(context, ticket.TICKET_HEADER), session_id)
     if caller is None:
         return {"error": "unauthorized"}
-    if isinstance(payload, dict) and payload.get("warm") is True:
-        return {"warm": True}  # page opened: the session (microVM) is now started; no model call
-    text = payload.get("text") if isinstance(payload, dict) else None
-    image_key = payload.get("imageKey") if isinstance(payload, dict) else None
-    if not isinstance(text, str) or not (text.strip() or image_key):
+    if not isinstance(payload, dict):
         return {"error": "text is required"}
-    image = None
-    if image_key is not None:
-        if not owns_upload(session_id, image_key):  # only photos uploaded for this session
-            return {"error": "unauthorized"}
-        try:
-            image = load_photo(image_key)
-        except Exception:
-            logger.exception("photo load failed")
-            return {"error": "I couldn't open that photo. Please try again."}
+    if payload.get("warm") is True:
+        return {"warm": True}  # page opened: the session (microVM) is now started; no model call
+    if isinstance(payload.get("apply"), dict):
+        return handle_apply(payload["apply"], make_manager(session_id, caller))
+    text = payload.get("text")
+    keys = photo_keys(payload)
+    if keys is None:
+        return {"error": f"send at most {MAX_PHOTOS} photos"}
+    if not isinstance(text, str) or not (text.strip() or keys):
+        return {"error": "text is required"}
+    if not all(owns_upload(session_id, k) for k in keys):  # only photos uploaded for this session
+        return {"error": "unauthorized"}
     try:
-        request = text.strip()[:MAX_TEXT_CHARS] or "What's in this photo?"
-        reply = make_manager(session_id, caller).ask_sync(request, "typed", image=image)
+        images = [load_photo(k) for k in keys]
+    except Exception:
+        logger.exception("photo load failed")
+        return {"error": "I couldn't open one of those photos. Please try again."}
+    try:
+        default = "What's in this photo?" if len(keys) == 1 else "What's in these photos?"
+        request = text.strip()[:MAX_TEXT_CHARS] or default
+        reply, proposal = make_manager(session_id, caller).ask_with_proposal(request, "typed", images)
     except Exception:
         logger.exception("text chat failed")
         return {"error": "The household manager is unavailable right now."}
-    return {"reply": reply}
+    return {"reply": reply, **({"proposal": proposal} if proposal else {})}
+
+
+def handle_apply(data: dict, manager: HouseholdManager) -> dict:
+    """The proposal card's Apply / Dismiss: applied through KitchenStore, no model call."""
+    try:
+        result = manager.resolve_proposal(str(data.get("proposalId")), data.get("rows"), data.get("dismiss") is True)
+    except proposals.ProposalError as err:
+        return {"error": str(err)}
+    except Exception:
+        logger.exception("apply failed")
+        return {"error": "Couldn't update the inventory just now. Please try again."}
+    return {"applied": result}
 
 
 @app.entrypoint

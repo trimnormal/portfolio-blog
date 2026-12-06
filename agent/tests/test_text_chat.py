@@ -18,13 +18,13 @@ class FakeManager:
     def __init__(self, reply="You have three potatoes.", error=None):
         self.reply, self.error, self.asked = reply, error, []
 
-    def ask_sync(self, text, channel="typed", image=None):
+    def ask_with_proposal(self, text, channel="typed", images=None):
         self.asked.append(text)
         self.channel = channel
-        self.image = image
+        self.images = images
         if self.error:
             raise self.error
-        return self.reply
+        return self.reply, None
 
 
 def ctx(token, session_id=SID):
@@ -160,7 +160,31 @@ def test_photo_from_this_session_reaches_the_manager(monkeypatch):
     key = f"uploads/{SID}/{'c' * 32}.jpg"
     out = main.handle_text({"text": "", "imageKey": key}, ctx(token_for()), make_manager=lambda sid, c: fake)
     assert out == {"reply": "You have three potatoes."}
-    assert fake.image == b"JPEGBYTES" and fake.asked == ["What's in this photo?"]
+    assert fake.images == [b"JPEGBYTES"] and fake.asked == ["What's in this photo?"]
+
+
+def test_several_photos_reach_the_manager_in_order(monkeypatch):
+    fake = FakeManager()
+    monkeypatch.setattr(main, "load_photo", lambda key: key[-6:].encode())
+    keys = [f"uploads/{SID}/{c * 32}.jpg" for c in "abc"]
+    out = main.handle_text({"text": "add these", "imageKeys": keys}, ctx(token_for()), make_manager=lambda s, c: fake)
+    assert out == {"reply": "You have three potatoes."} and fake.images == [b"aa.jpg", b"bb.jpg", b"cc.jpg"]
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        [f"uploads/{SID}/{c * 32}.jpg" for c in "abcdef"],  # six
+        [f"uploads/{SID}/{'a' * 32}.jpg"] * 2,  # duplicate
+        [f"uploads/{SID}/{'a' * 32}.jpg", f"uploads/user-2-chat-{'b' * 32}/{'c' * 32}.jpg"],  # one foreign
+        "not-a-list",
+    ],
+)
+def test_bad_photo_sets_are_refused(monkeypatch, keys):
+    fake = FakeManager()
+    monkeypatch.setattr(main, "load_photo", lambda key: pytest.fail("must not load"))
+    out = main.handle_text({"text": "hi", "imageKeys": keys}, ctx(token_for()), make_manager=lambda s, c: fake)
+    assert "error" in out and fake.asked == []
 
 
 def test_photo_from_another_session_is_refused(monkeypatch):
@@ -175,9 +199,36 @@ def test_view_latest_photo_tool():
     from household_agent.manager import HouseholdManager
 
     m = HouseholdManager.__new__(HouseholdManager)
-    m.latest_photo = None
+    m.latest_photos = []
     tool_fn = m._view_latest_photo_tool()._tool_func
     assert tool_fn()["status"] == "error"
-    m.latest_photo = b"JPEG"
+    m.latest_photos = [b"ONE", b"TWO"]
     result = tool_fn()
-    assert result["status"] == "success" and result["content"][0]["image"]["source"]["bytes"] == b"JPEG"
+    assert result["status"] == "success"
+    assert [c["image"]["source"]["bytes"] for c in result["content"]] == [b"ONE", b"TWO"]
+
+
+class ApplyManager:
+    def __init__(self, error=None):
+        self.error, self.calls = error, []
+
+    def resolve_proposal(self, proposal_id, rows, dismiss=False):
+        self.calls.append((proposal_id, rows, dismiss))
+        if self.error:
+            raise self.error
+        return {"applied": ["x"], "status": "applied"}
+
+
+def test_apply_payload_resolves_the_proposal_without_a_model_call():
+    from household_agent import proposals
+
+    fake = ApplyManager()
+    payload = {"apply": {"proposalId": "a" * 32, "rows": [{"index": 0}]}}
+    assert main.handle_text(payload, ctx(token_for()), make_manager=lambda s, c: fake) == {
+        "applied": {"applied": ["x"], "status": "applied"}
+    }
+    assert fake.calls == [("a" * 32, [{"index": 0}], False)]
+    used = ApplyManager(proposals.ProposalError("That proposal was already applied."))
+    out = main.handle_text(payload, ctx(token_for()), make_manager=lambda s, c: used)
+    assert out == {"error": "That proposal was already applied."}
+    assert main.handle_text(payload, ctx("garbage"), make_manager=lambda s, c: fake) == {"error": "unauthorized"}

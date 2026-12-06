@@ -57,20 +57,26 @@ for (const evt of ['pointerdown', 'keydown']) document.addEventListener(evt, tou
 
 const voiceLines = new Map(); // voice transcript content id -> line
 
-function addLine(role, { voice = false, pending = false, photoUrl = null } = {}) {
+function addLine(role, { voice = false, pending = false, photoUrls = [] } = {}) {
   if (emptyNote) emptyNote.remove();
   const p = document.createElement('p');
   p.className = `line ${role}${pending ? ' pending' : ''}`;
   const who = document.createElement('strong');
   who.textContent = (role === 'user' ? 'You' : 'Assistant') + (voice ? ' (voice)' : '') + ': ';
   const text = document.createElement('span');
+  text.className = 'line-text';
   p.append(who);
-  if (photoUrl) {
-    const img = document.createElement('img');
-    img.className = 'line-photo';
-    img.src = photoUrl;
-    img.alt = 'Photo you sent';
-    p.append(img);
+  if (photoUrls.length) {
+    const strip = document.createElement('span');
+    strip.className = 'line-photos';
+    photoUrls.forEach((url, i) => {
+      const img = document.createElement('img');
+      img.className = 'line-photo';
+      img.src = url;
+      img.alt = photoUrls.length > 1 ? `Photo ${i + 1} you sent` : 'Photo you sent';
+      strip.append(img);
+    });
+    p.append(strip);
   }
   p.append(text);
   transcriptEl.append(p);
@@ -79,7 +85,7 @@ function addLine(role, { voice = false, pending = false, photoUrl = null } = {})
 }
 
 function setLineText(p, text, { append = false, pending = false } = {}) {
-  const span = p.querySelector('span');
+  const span = p.querySelector('.line-text');
   span.textContent = append ? span.textContent + text : text;
   p.classList.toggle('pending', pending);
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
@@ -90,12 +96,12 @@ function setLineText(p, text, { append = false, pending = false } = {}) {
 // photo's EXIF metadata (camera, time, GPS location) before anything leaves the device.
 
 const MAX_EDGE = 1600;
+const MAX_PHOTOS = 5; // the API and agent accept at most five per message
 const photoInput = el('photo-input');
 const photoBtn = el('photo-btn');
-const photoChip = el('photo-chip');
-const photoPreview = el('photo-preview');
-const photoRemove = el('photo-remove');
-let pendingPhoto = null; // { blob, url }
+const photoChips = el('photo-chips');
+const photoNote = el('photo-note');
+let pendingPhotos = []; // [{ blob, url }]
 
 function loadImage(url) {
   return new Promise((resolve, reject) => {
@@ -121,29 +127,62 @@ async function prepareJpeg(file) {
   }
 }
 
-function clearPhoto() {
-  if (pendingPhoto) URL.revokeObjectURL(pendingPhoto.url);
-  pendingPhoto = null;
-  photoInput.value = '';
-  photoChip.hidden = true;
+function renderPhotoChips() {
+  photoChips.replaceChildren();
+  pendingPhotos.forEach((photo, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'photo-chip';
+    const img = document.createElement('img');
+    img.src = photo.url;
+    img.alt = `Photo ${i + 1} to send`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '✕';
+    remove.title = `Remove photo ${i + 1}`;
+    remove.addEventListener('click', () => {
+      URL.revokeObjectURL(photo.url);
+      pendingPhotos = pendingPhotos.filter((p) => p !== photo);
+      photoNote.textContent = '';
+      renderPhotoChips();
+    });
+    chip.append(img, remove);
+    photoChips.append(chip);
+  });
+  photoChips.hidden = pendingPhotos.length === 0;
+  photoBtn.textContent = pendingPhotos.length ? `\u{1F4F7} Photos (${pendingPhotos.length}/${MAX_PHOTOS})` : '\u{1F4F7} Photos';
 }
 
-photoBtn.addEventListener('click', () => photoInput.click());
-photoRemove.addEventListener('click', clearPhoto);
-photoInput.addEventListener('change', async () => {
-  const file = photoInput.files && photoInput.files[0];
-  if (!file) return;
-  try {
-    const blob = await prepareJpeg(file);
-    clearPhoto();
-    pendingPhoto = { blob, url: URL.createObjectURL(blob) };
-    photoPreview.src = pendingPhoto.url;
-    photoChip.hidden = false;
-    textInput.focus();
-  } catch (err) {
-    clearPhoto();
-    alert(`Sorry, ${err.message}.`);
+function takePendingPhotos() {
+  const photos = pendingPhotos; // the transcript now owns the preview URLs
+  pendingPhotos = [];
+  photoInput.value = '';
+  photoNote.textContent = '';
+  renderPhotoChips();
+  return photos;
+}
+
+photoBtn.addEventListener('click', () => {
+  if (pendingPhotos.length >= MAX_PHOTOS) {
+    photoNote.textContent = `Up to ${MAX_PHOTOS} photos per message.`;
+    return;
   }
+  photoInput.click();
+});
+photoInput.addEventListener('change', async () => {
+  const files = [...(photoInput.files || [])];
+  photoInput.value = ''; // picking the same photo again still fires change
+  const room = MAX_PHOTOS - pendingPhotos.length;
+  const notes = [];
+  if (files.length > room) notes.push(`Only ${MAX_PHOTOS} photos fit in one message, so I kept the first ${room}.`);
+  const results = await Promise.allSettled(files.slice(0, room).map(prepareJpeg));
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value) pendingPhotos.push({ blob: r.value, url: URL.createObjectURL(r.value) });
+  }
+  const failed = results.filter((r) => r.status !== 'fulfilled' || !r.value).length;
+  if (failed) notes.push(`${failed === 1 ? "One photo couldn't" : `${failed} photos couldn't`} be read; try a JPEG or PNG.`);
+  photoNote.textContent = notes.join(' ');
+  renderPhotoChips();
+  textInput.focus();
 });
 
 async function uploadPhoto(blob) {
@@ -157,29 +196,160 @@ async function uploadPhoto(blob) {
   return upload.key;
 }
 
+// --- Proposal card -----------------------------------------------------------------------------
+// For photos, the assistant proposes changes instead of making them. Each row has a checkbox and
+// editable fields; Apply sends only the ticked rows, and the agent applies them once.
+
+const LOCATIONS = ['pantry', 'fridge', 'freezer', 'spices', 'other'];
+const ACTION_LABELS = { add: 'Add', increase: 'Add to', decrease: 'Use from', remove: 'Remove' };
+
+function make(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function fmt(n) {
+  return String(Math.round(Number(n) * 1000) / 1000);
+}
+
+function proposalRow(row) {
+  const li = make('li', { className: `proposal-row ${row.action}` });
+  const pick = make('input', { type: 'checkbox', checked: true });
+  pick.setAttribute('aria-label', `${ACTION_LABELS[row.action]} ${row.name}`);
+  const head = make('label', { className: 'row-pick' }, pick, make('span', { className: 'row-action', textContent: ACTION_LABELS[row.action] }));
+  li.append(head);
+  const fields = {};
+  const qty = () => {
+    const input = make('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: fmt(row.quantity), className: 'row-qty' });
+    input.setAttribute('aria-label', `Amount for ${row.name}`);
+    fields.quantity = input;
+    return input;
+  };
+  if (row.action === 'add') {
+    fields.name = make('input', { value: row.name, maxLength: 100, className: 'row-name' });
+    fields.name.setAttribute('aria-label', 'Item name');
+    fields.unit = make('input', { value: row.unit || '', maxLength: 20, placeholder: 'unit', className: 'row-unit' });
+    fields.unit.setAttribute('aria-label', `Unit for ${row.name}`);
+    fields.location = make('select', { className: 'row-loc' }, ...LOCATIONS.map((l) => make('option', { value: l, textContent: l })));
+    fields.location.value = row.location;
+    fields.location.setAttribute('aria-label', `Location for ${row.name}`);
+    li.append(fields.name, qty(), fields.unit, fields.location);
+  } else {
+    const have = `${row.location}, have ${fmt(row.current)}${row.unit ? ' ' + row.unit : ''}`;
+    li.append(make('span', { className: 'row-name', textContent: row.name }));
+    if (row.action !== 'remove') li.append(qty(), make('span', { className: 'row-unit', textContent: row.unit || '' }));
+    li.append(make('span', { className: 'row-have meta', textContent: `(${have})` }));
+  }
+  if (row.note) li.append(make('span', { className: 'row-note meta', textContent: row.note }));
+  pick.addEventListener('change', () => li.classList.toggle('unpicked', !pick.checked));
+  return { li, pick, fields, row };
+}
+
+function renderProposal(proposal) {
+  const rows = proposal.rows.map(proposalRow);
+  const apply = make('button', { type: 'button', className: 'proposal-apply' });
+  const dismiss = make('button', { type: 'button', textContent: 'Dismiss' });
+  const result = make('p', { className: 'proposal-result' });
+  result.setAttribute('role', 'status');
+  const count = () => {
+    const n = rows.filter((r) => r.pick.checked).length;
+    apply.textContent = `Apply ${n} change${n === 1 ? '' : 's'}`;
+    apply.disabled = n === 0;
+  };
+  rows.forEach((r) => r.pick.addEventListener('change', count));
+  count();
+
+  const card = make(
+    'section',
+    { className: 'proposal' },
+    make('p', { className: 'proposal-head', textContent: 'Proposed changes. Untick anything wrong and fix the amounts, then apply.' }),
+    make('ul', { className: 'proposal-rows' }, ...rows.map((r) => r.li)),
+    make('p', { className: 'proposal-actions' }, apply, dismiss),
+    result,
+  );
+  card.setAttribute('aria-label', 'Proposed inventory changes');
+
+  const finish = (text) => {
+    card.classList.add('done');
+    for (const r of rows) {
+      r.pick.disabled = true;
+      Object.values(r.fields).forEach((f) => (f.disabled = true));
+    }
+    apply.hidden = dismiss.hidden = true;
+    result.textContent = text;
+  };
+
+  async function send(dismissing) {
+    const selected = [];
+    if (!dismissing) {
+      for (const r of rows.filter((x) => x.pick.checked)) {
+        const edit = { index: r.row.index };
+        for (const [key, input] of Object.entries(r.fields)) {
+          if (key === 'quantity') {
+            const n = Number(input.value);
+            if (input.value.trim() === '' || !Number.isFinite(n) || n < 0) {
+              result.textContent = `Check the amount for ${r.row.name}.`;
+              input.focus();
+              return;
+            }
+            edit.quantity = n;
+          } else {
+            edit[key] = input.value.trim();
+          }
+        }
+        if (edit.name === '') {
+          result.textContent = 'Every new item needs a name.';
+          r.fields.name.focus();
+          return;
+        }
+        selected.push(edit);
+      }
+    }
+    apply.disabled = dismiss.disabled = true;
+    result.textContent = dismissing ? 'Dismissing…' : 'Saving…';
+    try {
+      const body = { chatId, proposalId: proposal.id, rows: selected, ...(dismissing ? { dismiss: true } : {}) };
+      const res = await api('POST', '/api/assistant/apply', body);
+      finish(res.status === 'dismissed' ? 'Dismissed. Nothing changed.' : res.summary);
+    } catch (err) {
+      if (/already|expired/i.test(err.message)) finish(err.message);
+      else {
+        result.textContent = `Couldn't save (${err.message}). Try again.`;
+        count();
+        dismiss.disabled = false;
+      }
+    }
+  }
+  apply.addEventListener('click', () => { touch(); send(false); });
+  dismiss.addEventListener('click', () => { touch(); send(true); });
+
+  transcriptEl.append(card);
+  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+}
+
 // --- Text chat -------------------------------------------------------------------------------
 
 textForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = textInput.value.trim();
-  const photo = pendingPhoto;
-  if (!text && !photo) return;
-  setLineText(addLine('user', { photoUrl: photo && photo.url }), text);
+  if (!text && !pendingPhotos.length) return;
+  const photos = takePendingPhotos();
+  setLineText(addLine('user', { photoUrls: photos.map((p) => p.url) }), text);
   const reply = addLine('assistant', { pending: true });
-  setLineText(reply, photo ? 'uploading photo…' : 'thinking…', { pending: true });
+  const many = photos.length > 1;
+  setLineText(reply, photos.length ? `uploading ${many ? `${photos.length} photos` : 'photo'}…` : 'thinking…', { pending: true });
   textInput.value = '';
-  pendingPhoto = null; // the transcript now owns the preview URL
-  photoChip.hidden = true;
-  photoInput.value = '';
   textInput.disabled = sendBtn.disabled = photoBtn.disabled = true;
   try {
     const body = { text, chatId };
-    if (photo) {
-      body.imageKey = await uploadPhoto(photo.blob);
-      setLineText(reply, 'looking at your photo…', { pending: true });
+    if (photos.length) {
+      body.imageKeys = await Promise.all(photos.map((p) => uploadPhoto(p.blob)));
+      setLineText(reply, `looking at your photo${many ? 's' : ''}…`, { pending: true });
     }
     const res = await api('POST', '/api/assistant/message', body);
     setLineText(reply, res.reply);
+    if (res.proposal) renderProposal(res.proposal);
   } catch (err) {
     setLineText(reply, `Sorry, something went wrong (${err.message}). Try again.`);
   } finally {
