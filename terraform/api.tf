@@ -92,6 +92,15 @@ data "aws_iam_policy_document" "api" {
     resources = [aws_ssm_parameter.api_secrets.arn]
   }
   statement {
+    sid     = "Assistant"
+    actions = ["bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStream"]
+    # Signing a pre-signed URL needs the signer to hold the permission it grants.
+    resources = [
+      aws_bedrockagentcore_agent_runtime.household.agent_runtime_arn,
+      "${aws_bedrockagentcore_agent_runtime.household.agent_runtime_arn}/*",
+    ]
+  }
+  statement {
     sid       = "Data"
     actions   = ["dynamodb:Query", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
     resources = [aws_dynamodb_table.family.arn]
@@ -122,13 +131,14 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      DOMAIN         = var.domain_name
-      AUTH_DOMAIN    = local.auth_domain
-      USER_POOL_ID   = aws_cognito_user_pool.family.id
-      CLIENT_ID      = aws_cognito_user_pool_client.web.id
-      TABLE_NAME     = aws_dynamodb_table.family.name
-      SECRETS_PARAM  = aws_ssm_parameter.api_secrets.name
-      SECRETS_CHANGE = sha256(aws_ssm_parameter.api_secrets.value) # new cold start when secrets rotate
+      DOMAIN            = var.domain_name
+      AUTH_DOMAIN       = local.auth_domain
+      USER_POOL_ID      = aws_cognito_user_pool.family.id
+      CLIENT_ID         = aws_cognito_user_pool_client.web.id
+      TABLE_NAME        = aws_dynamodb_table.family.name
+      AGENT_RUNTIME_ARN = aws_bedrockagentcore_agent_runtime.household.agent_runtime_arn
+      SECRETS_PARAM     = aws_ssm_parameter.api_secrets.name
+      SECRETS_CHANGE    = sha256(aws_ssm_parameter.api_secrets.value) # new cold start when secrets rotate
     }
   }
 

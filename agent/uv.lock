@@ -475,7 +475,10 @@ source = { editable = "../api" }
 [package.metadata]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
+dev = [
+    { name = "boto3" },
+    { name = "pytest", specifier = ">=8" },
+]
 
 [[package]]
 name = "frozenlist"

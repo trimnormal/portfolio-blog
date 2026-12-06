@@ -5,7 +5,7 @@ requires-python = ">=3.13"
 # Runtime: stdlib + boto3 (provided by the Lambda runtime). Nothing to bundle.
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "boto3"]  # boto3/botocore ship with the Lambda runtime
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
