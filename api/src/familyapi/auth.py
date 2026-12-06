@@ -15,7 +15,8 @@ import secrets
 import time
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from . import session
 from .config import Config
@@ -92,7 +93,7 @@ def exchange_code(cfg: Config, code: str, verifier: str) -> dict[str, Any]:
         headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {basic}"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=5) as resp:  # noqa: S310 (fixed https URL)
+    with urllib.request.urlopen(request, timeout=5) as resp:
         return json.loads(resp.read())
 
 

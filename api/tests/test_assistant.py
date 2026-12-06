@@ -2,8 +2,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 from botocore.credentials import Credentials
-
 from conftest import KEY, make_event, session_cookie
+
 from familyapi import assistant, session
 from familyapi.handler import dispatch
 from familyapi.web import HttpError, Request
@@ -47,6 +47,7 @@ def test_unconfigured_is_503(cfg, monkeypatch):
 
 def test_returns_presigned_url_with_verifiable_ticket(cfg, configured):
     import json
+
     body = json.loads(connect(cfg, cookies=session_cookie(name="Zach")).body)
     url = urlparse(body["url"])
     assert body["expiresIn"] == 60
@@ -63,9 +64,11 @@ def test_returns_presigned_url_with_verifiable_ticket(cfg, configured):
 
 def test_voice_joins_the_pages_chat_session(cfg, configured):
     import json
+
     def sid(chat_id):
         url = json.loads(connect(cfg, cookies=session_cookie(), chat_id=chat_id).body)["url"]
         return parse_qs(urlparse(url).query)[assistant.SESSION_PARAM][0]
+
     other = "1c8b0d2f-3e4a-4b6c-8d7e-9f0a1b2c3d4e"
     assert sid(CHAT_ID) == sid(CHAT_ID) != sid(other)
 
@@ -100,10 +103,14 @@ def sent(monkeypatch, configured):
 
 def test_message_relays_signed_request_with_session_bound_ticket(cfg, sent):
     import json
+
     resp = message(cfg, {"text": "  what's in the pantry? ", "chatId": CHAT}, cookies=session_cookie(name="Zach"))
     assert json.loads(resp.body) == {"reply": "You have three potatoes."}
     url, headers, body = sent[0]
-    assert url == f"https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/{assistant.quote(ARN, safe='')}/invocations?qualifier=DEFAULT"
+    assert (
+        url
+        == f"https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/{assistant.quote(ARN, safe='')}/invocations?qualifier=DEFAULT"
+    )
     assert headers["authorization"].startswith("AWS4-HMAC-SHA256 ") and headers["x-amz-security-token"] == "token"
     sid = headers[assistant.SESSION_PARAM.lower()]
     assert sid == "user-1-chat-" + CHAT.replace("-", "") and len(sid) >= 33
@@ -112,13 +119,16 @@ def test_message_relays_signed_request_with_session_bound_ticket(cfg, sent):
     assert json.loads(body) == {"text": "what's in the pantry?"}
 
 
-@pytest.mark.parametrize("body,status", [
-    ({"chatId": CHAT}, 400),
-    ({"text": "   ", "chatId": CHAT}, 400),
-    ({"text": "x" * 2001, "chatId": CHAT}, 400),
-    ({"text": "hi", "chatId": "not-a-uuid"}, 400),
-    ({"text": "hi"}, 400),
-])
+@pytest.mark.parametrize(
+    "body,status",
+    [
+        ({"chatId": CHAT}, 400),
+        ({"text": "   ", "chatId": CHAT}, 400),
+        ({"text": "x" * 2001, "chatId": CHAT}, 400),
+        ({"text": "hi", "chatId": "not-a-uuid"}, 400),
+        ({"text": "hi"}, 400),
+    ],
+)
 def test_message_validation(cfg, sent, body, status):
     with pytest.raises(HttpError) as err:
         message(cfg, body, cookies=session_cookie())
@@ -139,6 +149,7 @@ def test_message_agent_errors_are_502(cfg, monkeypatch, configured):
 
     def boom(*a):
         raise OSError("timed out")
+
     monkeypatch.setattr(assistant, "_post", boom)
     with pytest.raises(HttpError) as err:
         message(cfg, {"text": "hi", "chatId": CHAT}, cookies=session_cookie())
@@ -147,24 +158,29 @@ def test_message_agent_errors_are_502(cfg, monkeypatch, configured):
 
 def test_message_warm_up_relays_without_text(cfg, monkeypatch, configured):
     import json
+
     seen = []
     monkeypatch.setattr(assistant, "_post", lambda url, headers, body: seen.append(json.loads(body)) or {"warm": True})
     resp = message(cfg, {"warm": True, "chatId": CHAT}, cookies=session_cookie())
     assert json.loads(resp.body) == {"warm": True} and seen == [{"warm": True}]
 
 
-
 # --- Photos --------------------------------------------------------------------------------------
 
+
 def upload_url(cfg, chat_id=CHAT):
-    event = make_event("POST", "/api/assistant/upload-url", cookies=session_cookie(), headers=ORIGIN, body={"chatId": chat_id})
+    event = make_event(
+        "POST", "/api/assistant/upload-url", cookies=session_cookie(), headers=ORIGIN, body={"chatId": chat_id}
+    )
     return dispatch(cfg, Request.from_event(event))
 
 
 def test_upload_url_is_a_restricted_presigned_post(cfg, monkeypatch):
     import base64
     import json
+
     import boto3
+
     monkeypatch.setenv("UPLOADS_BUCKET", "test-uploads")
     s3 = boto3.client("s3", region_name="us-east-1", aws_access_key_id="AKIDEXAMPLE", aws_secret_access_key="secret")
     monkeypatch.setattr(assistant, "_s3", lambda: s3)
@@ -180,13 +196,18 @@ def test_upload_url_is_a_restricted_presigned_post(cfg, monkeypatch):
 
 def test_message_accepts_only_this_chats_photos(cfg, sent):
     import json
+
     sid = "user-1-chat-" + CHAT.replace("-", "")
     mine = f"uploads/{sid}/{'a' * 32}.jpg"
     message(cfg, {"text": "add these", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())
     assert json.loads(sent[-1][2]) == {"text": "add these", "imageKey": mine}
     message(cfg, {"text": "", "chatId": CHAT, "imageKey": mine}, cookies=session_cookie())  # photo alone is fine
-    for bad in (f"uploads/user-2-chat-{'b' * 32}/{'a' * 32}.jpg",  # someone else's session
-                f"uploads/{sid}/../x.jpg", "uploads/x.png", 123):
+    for bad in (
+        f"uploads/user-2-chat-{'b' * 32}/{'a' * 32}.jpg",  # someone else's session
+        f"uploads/{sid}/../x.jpg",
+        "uploads/x.png",
+        123,
+    ):
         with pytest.raises(HttpError) as err:
             message(cfg, {"text": "hi", "chatId": CHAT, "imageKey": bad}, cookies=session_cookie())
         assert err.value.status == 400

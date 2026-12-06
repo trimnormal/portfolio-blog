@@ -29,8 +29,9 @@ TICKET_PARAM = "X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket"
 SESSION_PARAM = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
 
 
-def presigned_ws_url(runtime_arn: str, region: str, query: dict[str, str], credentials: Any,
-                     expires: int = URL_TTL_SECONDS) -> str:
+def presigned_ws_url(
+    runtime_arn: str, region: str, query: dict[str, str], credentials: Any, expires: int = URL_TTL_SECONDS
+) -> str:
     from botocore.auth import SigV4QueryAuth
     from botocore.awsrequest import AWSRequest
 
@@ -95,25 +96,36 @@ INVOKE_TIMEOUT_S = 25
 
 def _post(url: str, headers: dict[str, str], body: bytes) -> dict[str, Any]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=INVOKE_TIMEOUT_S) as resp:  # noqa: S310 (fixed https host)
+    with urllib.request.urlopen(req, timeout=INVOKE_TIMEOUT_S) as resp:
         return json.loads(resp.read() or b"{}")
 
 
-def signed_invoke(runtime_arn: str, region: str, session_id: str, extra_headers: dict[str, str],
-                  payload: dict[str, Any], credentials: Any) -> dict[str, Any]:
+def signed_invoke(
+    runtime_arn: str,
+    region: str,
+    session_id: str,
+    extra_headers: dict[str, str],
+    payload: dict[str, Any],
+    credentials: Any,
+) -> dict[str, Any]:
     from botocore.auth import SigV4Auth
     from botocore.awsrequest import AWSRequest
 
     host = f"bedrock-agentcore.{region}.amazonaws.com"
     url = f"https://{host}/runtimes/{quote(runtime_arn, safe='')}/invocations?qualifier=DEFAULT"
     body = json.dumps(payload).encode()
-    request = AWSRequest(method="POST", url=url, data=body, headers={
-        "host": host,
-        "content-type": "application/json",
-        "accept": "application/json",
-        SESSION_PARAM: session_id,
-        **extra_headers,
-    })
+    request = AWSRequest(
+        method="POST",
+        url=url,
+        data=body,
+        headers={
+            "host": host,
+            "content-type": "application/json",
+            "accept": "application/json",
+            SESSION_PARAM: session_id,
+            **extra_headers,
+        },
+    )
     SigV4Auth(credentials, "bedrock-agentcore", region).add_auth(request)
     return _post(url, dict(request.headers.items()), body)
 
@@ -143,9 +155,14 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
         TICKET_TTL_SECONDS,
     )
     try:
-        result = signed_invoke(runtime_arn, cfg.region, session_id, {TICKET_PARAM: ticket},
-                               {"warm": True} if warm else {"text": text.strip(), **({"imageKey": image_key} if image_key else {})},
-                               credentials or _credentials())
+        result = signed_invoke(
+            runtime_arn,
+            cfg.region,
+            session_id,
+            {TICKET_PARAM: ticket},
+            {"warm": True} if warm else {"text": text.strip(), **({"imageKey": image_key} if image_key else {})},
+            credentials or _credentials(),
+        )
     except (OSError, ValueError) as exc:  # network, HTTP error, bad JSON
         print(json.dumps({"level": "error", "event": "assistant_invoke_failed", "error": type(exc).__name__}))
         raise HttpError(502, "The assistant didn't answer. Please try again.") from exc

@@ -72,8 +72,11 @@ def validate(data: Any) -> dict[str, Any]:
 
 def _public(item: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": item["sk"][len(SK_PREFIX):],
-        **{k: item.get(k, "") for k in ("name", "quantity", "unit", "location", "expires", "notes", "updatedAt", "updatedBy")},
+        "id": item["sk"][len(SK_PREFIX) :],
+        **{
+            k: item.get(k, "")
+            for k in ("name", "quantity", "unit", "location", "expires", "notes", "updatedAt", "updatedBy")
+        },
     }
 
 
@@ -164,6 +167,7 @@ class KitchenStore:
 
 
 # HTTP handlers: thin wrappers over KitchenStore.
+
 
 def list_items(table: Table, req: Request) -> Response:
     return json_response({"items": KitchenStore(table).list()})

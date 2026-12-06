@@ -20,6 +20,12 @@ jobs:
         with:
           node-version: 24
       - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
+      - name: Lint (ruff)
+        working-directory: api
+        run: uv run --group dev ruff check --output-format=github .
+      - name: Format (ruff)
+        working-directory: api
+        run: uv run --group dev ruff format --check --diff .
       - name: API tests
         working-directory: api
         run: uv run --group dev pytest -q
@@ -29,6 +35,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2 # upstream publishes no floating major tag
+      - name: Lint (ruff)
+        working-directory: agent
+        run: uv run ruff check --output-format=github .
+      - name: Format (ruff)
+        working-directory: agent
+        run: uv run ruff format --check --diff .
       - name: Agent tests
         working-directory: agent
         run: uv run pytest -q

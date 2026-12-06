@@ -22,7 +22,6 @@ import wave
 
 import boto3
 import websockets
-
 from familyapi import session
 
 SITE = "https://zacharycorbishley.com"
@@ -30,13 +29,17 @@ FRAME = 1280  # 40 ms of 16 kHz PCM16
 
 
 def connect_url(chat_id: str | None = None) -> str:
-    param = boto3.client("ssm", region_name="us-east-1").get_parameter(Name="/family-apps/api-secrets", WithDecryption=True)
+    param = boto3.client("ssm", region_name="us-east-1").get_parameter(
+        Name="/family-apps/api-secrets", WithDecryption=True
+    )
     key = json.loads(param["Parameter"]["Value"])["session_key"]
     cookie = session.sign({"sub": "e2e-test", "name": "Zach", "email": ""}, key, 300)
-    req = urllib.request.Request(f"{SITE}/api/assistant/connect", method="POST",
-                                 data=json.dumps({"chatId": chat_id or str(uuid.uuid4())}).encode(),
-                                 headers={"origin": SITE, "cookie": f"__Host-session={cookie}",
-                                          "content-type": "application/json"})
+    req = urllib.request.Request(
+        f"{SITE}/api/assistant/connect",
+        method="POST",
+        data=json.dumps({"chatId": chat_id or str(uuid.uuid4())}).encode(),
+        headers={"origin": SITE, "cookie": f"__Host-session={cookie}", "content-type": "application/json"},
+    )
     return json.loads(urllib.request.urlopen(req).read())["url"]
 
 
@@ -45,6 +48,7 @@ async def converse(url: str, pcm: bytes, listen_s: float) -> None:
     first_audio: float | None = None
     audio_bytes = 0
     async with websockets.connect(url, max_size=None) as ws:
+
         async def reader():
             nonlocal first_audio, audio_bytes
             async for raw in ws:
@@ -62,7 +66,7 @@ async def converse(url: str, pcm: bytes, listen_s: float) -> None:
         for i in range(0, len(pcm), FRAME):
             if task.done():
                 break
-            await ws.send(json.dumps({"type": "audio", "data": base64.b64encode(pcm[i:i + FRAME]).decode()}))
+            await ws.send(json.dumps({"type": "audio", "data": base64.b64encode(pcm[i : i + FRAME]).decode()}))
             await asyncio.sleep(0.04)
         deadline = time.monotonic() + listen_s
         while time.monotonic() < deadline and not task.done():

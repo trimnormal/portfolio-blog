@@ -68,8 +68,9 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
         return run(store.list)
 
     @tool
-    def kitchen_add(name: str, quantity: float = 1, unit: str = "", location: str = "pantry",
-                    expires: str = "", notes: str = "") -> str:
+    def kitchen_add(
+        name: str, quantity: float = 1, unit: str = "", location: str = "pantry", expires: str = "", notes: str = ""
+    ) -> str:
         """Add a new item to the kitchen inventory.
 
         Args:
@@ -80,13 +81,29 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
             expires: Optional expiry date as YYYY-MM-DD.
             notes: Optional short note.
         """
-        return run(store.create, {"name": name, "quantity": quantity, "unit": unit, "location": location,
-                                  "expires": expires, "notes": notes}, actor)
+        return run(
+            store.create,
+            {
+                "name": name,
+                "quantity": quantity,
+                "unit": unit,
+                "location": location,
+                "expires": expires,
+                "notes": notes,
+            },
+            actor,
+        )
 
     @tool
-    def kitchen_update(item_id: str, quantity: float | None = None, name: str | None = None,
-                       unit: str | None = None, location: str | None = None,
-                       expires: str | None = None, notes: str | None = None) -> str:
+    def kitchen_update(
+        item_id: str,
+        quantity: float | None = None,
+        name: str | None = None,
+        unit: str | None = None,
+        location: str | None = None,
+        expires: str | None = None,
+        notes: str | None = None,
+    ) -> str:
         """Change some fields of an existing item; fields left out stay the same.
 
         Args:
@@ -98,8 +115,18 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
             expires: New expiry date YYYY-MM-DD, or "" to clear it.
             notes: New notes.
         """
-        changes = {k: v for k, v in {"quantity": quantity, "name": name, "unit": unit, "location": location,
-                                     "expires": expires, "notes": notes}.items() if v is not None}
+        changes = {
+            k: v
+            for k, v in {
+                "quantity": quantity,
+                "name": name,
+                "unit": unit,
+                "location": location,
+                "expires": expires,
+                "notes": notes,
+            }.items()
+            if v is not None
+        }
         return run(store.patch, item_id, changes, actor)
 
     @tool
@@ -137,13 +164,17 @@ class HouseholdManager:
                 model_id=MANAGER_MODEL_ID,
                 max_tokens=4000,
                 # Opus 4.6 runs without thinking unless asked; adaptive is also valid on Opus 5.5.
-                additional_request_fields={"thinking": {"type": "adaptive"}, "output_config": {"effort": MANAGER_EFFORT}},
+                additional_request_fields={
+                    "thinking": {"type": "adaptive"},
+                    "output_config": {"effort": MANAGER_EFFORT},
+                },
             )
         self.agent = Agent(
             model=model,
             tools=[*kitchen_tools(store, caller_name), self._view_latest_photo_tool()],
-            system_prompt=SYSTEM_PROMPT.format(name=caller_name, today=dt.date.today().isoformat(),
-                                               locations=", ".join(LOCATIONS)),
+            system_prompt=SYSTEM_PROMPT.format(
+                name=caller_name, today=dt.date.today().isoformat(), locations=", ".join(LOCATIONS)
+            ),
             callback_handler=None,
         )
 
@@ -153,8 +184,10 @@ class HouseholdManager:
             """Look at the most recent photo shared in this conversation (for requests like "check the photo I sent")."""
             if self.latest_photo is None:
                 return {"status": "error", "content": [{"text": "No photo has been shared in this conversation yet."}]}
-            return {"status": "success",
-                    "content": [{"image": {"format": "jpeg", "source": {"bytes": self.latest_photo}}}]}
+            return {
+                "status": "success",
+                "content": [{"image": {"format": "jpeg", "source": {"bytes": self.latest_photo}}}],
+            }
 
         return view_latest_photo
 
@@ -164,8 +197,10 @@ class HouseholdManager:
             prompt: Any = f"[{channel}] {request}"
             if image is not None:
                 self.latest_photo = image
-                prompt = [{"text": f"[{channel}] [photo attached] {request}"},
-                          {"image": {"format": "jpeg", "source": {"bytes": image}}}]
+                prompt = [
+                    {"text": f"[{channel}] [photo attached] {request}"},
+                    {"image": {"format": "jpeg", "source": {"bytes": image}}},
+                ]
             return str(self.agent(prompt)).strip() or "Done."
 
     async def ask(self, request: str, channel: str = "spoken") -> str:
@@ -188,6 +223,8 @@ class HouseholdManager:
                 request = None
         out: list[dict[str, Any]] = []
         for asked, answered in pairs[-limit:]:
-            out += [{"role": "user", "content": [{"text": asked}]},
-                    {"role": "assistant", "content": [{"text": answered}]}]
+            out += [
+                {"role": "user", "content": [{"text": asked}]},
+                {"role": "assistant", "content": [{"text": answered}]},
+            ]
         return out

@@ -1,6 +1,7 @@
 """The manager's kitchen tools against an in-memory table (no model calls)."""
 
 import json
+from typing import ClassVar
 
 import pytest
 from familyapi.kitchen import KitchenStore
@@ -9,7 +10,7 @@ from household_agent.manager import kitchen_tools
 
 
 class ConditionFailed(Exception):
-    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+    response: ClassVar = {"Error": {"Code": "ConditionalCheckFailedException"}}
 
 
 class FakeTable:

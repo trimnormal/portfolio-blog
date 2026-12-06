@@ -7,6 +7,7 @@ needs the household data goes through the single `household_manager` tool.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -14,14 +15,13 @@ import os
 import time
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from familyapi.assistant import owns_upload
+from familyapi.kitchen import KitchenStore
 from starlette.websockets import WebSocketDisconnect
 from strands import tool
 from strands.bidi.agent import BidiAgent
 from strands.bidi.models import BedrockNovaSonicModel
 from strands.bidi.types.media import AudioDelta
-
-from familyapi.assistant import owns_upload
-from familyapi.kitchen import KitchenStore
 
 from . import protocol, ticket
 from .manager import HouseholdManager
@@ -130,6 +130,7 @@ def caller_for_session(token: str | None, session_id: str | None) -> ticket.Call
 
 # --- Text chat: HTTP invocations (POST /invocations), relayed by the API Lambda -------------------
 
+
 def handle_text(payload, context, make_manager=session_manager) -> dict:
     session_id = getattr(context, "session_id", None)
     caller = caller_for_session(_header(context, ticket.TICKET_HEADER), session_id)
@@ -165,6 +166,7 @@ def text_chat(payload, context):
 
 
 # --- Voice chat: WebSocket /ws ---------------------------------------------------------------------
+
 
 class Activity:
     """Tracks the audio stream and conversation activity for one connection.
@@ -249,10 +251,8 @@ async def conversation(websocket, context):
     finally:
         guard.cancel()
         logger.info(json.dumps({"event": "conversation_end", "caller": caller.sub, "conv": caller.conversation_id}))
-        try:
+        with contextlib.suppress(RuntimeError):  # already closed
             await websocket.close()
-        except RuntimeError:
-            pass  # already closed
 
 
 if __name__ == "__main__":

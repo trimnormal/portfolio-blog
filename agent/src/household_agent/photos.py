@@ -30,8 +30,8 @@ def strip_app1(jpeg: bytes) -> bytes:
         if marker == 0xDA:  # start of scan: the rest is image data
             out += jpeg[i:]
             return bytes(out)
-        length = int.from_bytes(jpeg[i + 2:i + 4], "big")
-        segment = jpeg[i:i + 2 + length]
+        length = int.from_bytes(jpeg[i + 2 : i + 4], "big")
+        segment = jpeg[i : i + 2 + length]
         if len(segment) < 2 + length:
             raise PhotoError("corrupt JPEG")
         if marker != 0xE1:
