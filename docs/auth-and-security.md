@@ -166,7 +166,7 @@ response-headers policies). See [ADR 0005](./adr/0005-strict-csp-no-inline.md).
 
 **Geo restriction:** the distribution refuses viewers in `geo_blocked_countries` (Russia, Iran and
 North Korea by default, `terraform/variables.tf`) with CloudFront's 403, before WAF or any function
-runs ([ADR 0017](./adr/0017-geo-blocklist.md)). It's noise reduction, not a security boundary: a VPN
+runs ([ADR 0018](./adr/0018-geo-blocklist.md)). It's noise reduction, not a security boundary: a VPN
 gets around it.
 
 ## Infrastructure

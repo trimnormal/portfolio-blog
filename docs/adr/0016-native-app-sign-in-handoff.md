@@ -1,7 +1,7 @@
 ---
 title: Native app sign-in through a PKCE-bound handoff from the BFF callback
 summary: The iOS app reuses the BFF sign-in and gets the same session token through a 60-second handoff it redeems with its own PKCE verifier.
-status: Proposed
+status: Accepted
 date: 2026-12-06
 ---
 

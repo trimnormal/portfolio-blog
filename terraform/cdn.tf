@@ -158,7 +158,7 @@ resource "aws_cloudfront_distribution" "site" {
 
 
   # Built-in geo restriction: free on the Free plan, no WAF rule slot, and it runs before WAF
-  # and the CloudFront Functions. Blocked viewers get CloudFront's own 403 (ADR 0017).
+  # and the CloudFront Functions. Blocked viewers get CloudFront's own 403 (ADR 0018).
   restrictions {
     geo_restriction {
       restriction_type = "blacklist"

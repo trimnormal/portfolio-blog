@@ -1,7 +1,7 @@
 ---
 title: Block a short list of countries at the edge
 summary: The CloudFront distribution uses its built-in geo restriction to refuse Russia, Iran and North Korea; everyone else is served.
-status: Proposed
+status: Accepted
 date: 2026-12-06
 ---
 

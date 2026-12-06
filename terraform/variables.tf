@@ -20,7 +20,7 @@ variable "github_repo_id" {
 
 variable "geo_blocked_countries" {
   type        = list(string)
-  description = "ISO 3166-1 alpha-2 codes refused by the CloudFront distribution (403). See ADR 0017."
+  description = "ISO 3166-1 alpha-2 codes refused by the CloudFront distribution (403). See ADR 0018."
   default     = ["RU", "IR", "KP"]
 
   validation {
