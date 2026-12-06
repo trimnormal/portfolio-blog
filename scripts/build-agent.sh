@@ -9,7 +9,7 @@ rm -rf "$OUT" "$ROOT/build/agent.zip"
 mkdir -p "$OUT"
 
 cd "$ROOT/agent"
-uv export --frozen --no-dev --no-hashes --no-emit-project --no-emit-package familyapi \
+uv export --locked --no-dev --no-hashes --no-emit-project --no-emit-package familyapi \
   -o "$ROOT/build/agent-requirements.txt" >/dev/null
 uv pip install --quiet --python-version 3.13 --python-platform aarch64-manylinux2014 \
   --only-binary :all: --target "$OUT" -r "$ROOT/build/agent-requirements.txt"
