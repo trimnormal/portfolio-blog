@@ -23,10 +23,11 @@ function daysUntil(dateStr) {
   return Math.round((new Date(dateStr + 'T00:00:00') - today) / 86400000);
 }
 
-function cell(text, className) {
+function cell(text, className, label) {
   const td = document.createElement('td');
   td.textContent = text;
   if (className) td.className = className;
+  if (label) td.dataset.label = label; // shown before the value in the phone (card) layout
   return td;
 }
 
@@ -60,13 +61,13 @@ function row(item) {
   const days = daysUntil(item.expires);
   const name = cell(item.name);
   name.title = `Updated ${item.updatedAt || '?'} by ${item.updatedBy || '?'}`;
-  tr.append(name, cell(`${item.quantity}${item.unit ? ' ' + item.unit : ''}`, 'num'));
+  tr.append(name, cell(`${item.quantity}${item.unit ? ' ' + item.unit : ''}`, 'num', 'Qty'));
 
   let expiresText = item.expires || '';
   let expiresClass = '';
   if (days !== null && days < 0) { expiresText += ' (expired)'; expiresClass = 'expired'; }
   else if (days !== null && days <= SOON_DAYS) { expiresText += days === 0 ? ' (today)' : ` (${days}d)`; expiresClass = 'soon'; }
-  tr.append(cell(expiresText, expiresClass), cell(item.notes || ''));
+  tr.append(cell(expiresText, expiresClass, 'Expires'), cell(item.notes || '', '', 'Notes'));
 
   const actions = document.createElement('td');
   actions.className = 'actions';
