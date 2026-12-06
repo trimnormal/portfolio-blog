@@ -28,6 +28,13 @@ TICKET_TTL_SECONDS = 120
 TICKET_PARAM = "X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket"
 SESSION_PARAM = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
 
+# Nova 2 Sonic voice IDs (nova2-userguide/sonic-language-support). The agent re-checks the ticket's
+# voice against this list, so a stale ticket can't ask for an unknown voice.
+VOICES = (
+    "tiffany", "matthew", "amy", "olivia", "kiara", "arjun", "ambre", "florian",
+    "beatrice", "lorenzo", "tina", "lennart", "lupe", "carlos", "carolina", "leo",
+)  # fmt: skip
+
 
 def presigned_ws_url(
     runtime_arn: str, region: str, query: dict[str, str], credentials: Any, expires: int = URL_TTL_SECONDS
@@ -70,12 +77,15 @@ def connect(cfg: Config, req: Request, credentials: Any = None) -> Response:
         raise HttpError(503, "Assistant is not configured")
 
     # Same session as the page's text chat, which the page has already warmed up.
-    conversation_id = chat_session_id(req, req.json())
-    ticket = session.sign(
-        {"sub": req.user["sub"], "name": req.user.get("name") or "", "conv": conversation_id},
-        cfg.session_key,
-        TICKET_TTL_SECONDS,
-    )
+    data = req.json()
+    conversation_id = chat_session_id(req, data)
+    claims = {"sub": req.user["sub"], "name": req.user.get("name") or "", "conv": conversation_id}
+    voice = data.get("voice")
+    if voice not in (None, "", *VOICES):
+        raise HttpError(400, "Unknown voice")
+    if voice:
+        claims["voice"] = voice
+    ticket = session.sign(claims, cfg.session_key, TICKET_TTL_SECONDS)
     url = presigned_ws_url(
         runtime_arn,
         cfg.region,
