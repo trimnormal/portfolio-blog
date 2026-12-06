@@ -44,7 +44,9 @@ run both test suites.
 
 **Lockfiles are committed** for every package manager: `api/uv.lock`, `agent/uv.lock`,
 `site/package-lock.json` and `terraform/.terraform.lock.hcl`. After changing dependencies, run
-`uv lock` (or `npm install`, `terraform init -upgrade`) and commit the lockfile with the change.
+`uv lock` (or `npm install`; for Terraform, `terraform init -upgrade` then
+`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64`, so the lock has the CI
+runner's checksums too) and commit the lockfile with the change.
 CI installs only from them (`UV_LOCKED=1`, `npm ci`, `init -lockfile=readonly`) and fails if one
 is stale. `api/uv.lock` pins only dev tools, since the Lambda ships no dependencies.
 
