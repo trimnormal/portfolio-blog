@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Every `uv run` uses the committed uv.lock and fails if it's stale against pyproject.toml,
+  # instead of quietly re-resolving to newer tools (e.g. a ruff release that reformats code).
+  UV_LOCKED: "1"
+
 jobs:
   api:
     runs-on: ubuntu-latest
@@ -77,5 +82,5 @@ jobs:
         run: |
           # agent.tf hashes build/agent.zip; validate only checks config, so an empty stand-in will do.
           mkdir -p build && touch build/agent.zip
-          terraform -chdir=terraform init -backend=false -input=false
+          terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly
           terraform -chdir=terraform validate

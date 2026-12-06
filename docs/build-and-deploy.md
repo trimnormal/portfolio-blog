@@ -42,16 +42,22 @@ API and a session, so most app work is tested through the API and agent unit tes
 The agent imports `familyapi` from `api/src` (path dependency), so API changes can break the agent:
 run both test suites.
 
+**Lockfiles are committed** for every package manager: `api/uv.lock`, `agent/uv.lock`,
+`site/package-lock.json` and `terraform/.terraform.lock.hcl`. After changing dependencies, run
+`uv lock` (or `npm install`, `terraform init -upgrade`) and commit the lockfile with the change.
+CI installs only from them (`UV_LOCKED=1`, `npm ci`, `init -lockfile=readonly`) and fails if one
+is stale. `api/uv.lock` pins only dev tools, since the Lambda ships no dependencies.
+
 ## CI (`ci.yml`)
 
 Runs on every PR and on `main`, with `permissions: contents: read` and **no AWS credentials**.
 
 | Job | Checks |
 | --- | --- |
-| `api` | ruff lint, ruff format `--check`, pytest (with Node 24 for `test_edge_compat.py`; `test_docs.py` checks the API reference) |
-| `agent` | ruff lint, ruff format `--check`, pytest |
+| `api` | ruff lint, ruff format `--check`, pytest; all through `uv.lock` (`UV_LOCKED=1`) (with Node 24 for `test_edge_compat.py`; `test_docs.py` checks the API reference) |
+| `agent` | ruff lint, ruff format `--check`, pytest; through `uv.lock` (`UV_LOCKED=1`) |
 | `site` | `npm ci && npm run build`; then fails if any HTML in `dist/` has an inline `<script>`, `<style>` or `style=` |
-| `terraform` | `terraform fmt -check -recursive`; `init -backend=false` + `validate` with an empty stand-in `build/agent.zip` |
+| `terraform` | `terraform fmt -check -recursive`; `init -backend=false -lockfile=readonly` + `validate` with an empty stand-in `build/agent.zip` |
 
 All four are required status checks on `main`. `checkov.yml` also runs on `terraform/**` changes
 and fails on any unskipped finding.
