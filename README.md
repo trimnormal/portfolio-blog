@@ -55,6 +55,20 @@ browser ── /app/* ──> CloudFront Function checks the signed session cook
   - API Gateway throttles each route.
 - **Sign everyone out**: `terraform apply -replace=random_password.session_key`.
 
+### Household assistant (`/app/assistant/`)
+
+Talk or type to an agent that manages the kitchen inventory (chores next).
+
+- **Voice:** Amazon Nova Sonic via Strands `BidiAgent`, on AgentCore Runtime (`agent/`).
+- **Reasoning and tools:** a Claude "household manager" on Bedrock.
+- **Connection:** the browser gets a 60-second pre-signed WebSocket URL from `POST /api/assistant/connect` and talks to AgentCore directly, so no AWS credentials or tokens ever reach the page.
+
+```sh
+scripts/build-agent.sh && (cd terraform && terraform apply)   # deploy agent code changes
+cd agent && uv run pytest                                     # unit tests
+cd agent && uv run python scripts/e2e_deployed.py q.wav       # live end-to-end test (16 kHz mono WAV)
+```
+
 ### Add a family member
 
 ```sh

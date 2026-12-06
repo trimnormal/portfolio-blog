@@ -1,0 +1,29 @@
+---
+import App from '../../../layouts/App.astro';
+---
+<App title="Household assistant">
+  <h1>Household assistant</h1>
+  <p class="meta">
+    Talk or type. It can check and update the kitchen inventory ("we're out of milk",
+    "what's expiring this week?"). Conversations end after two quiet minutes.
+  </p>
+
+  <div class="assistant-controls">
+    <button type="button" id="start-btn">Start talking</button>
+    <button type="button" id="mute-btn" hidden>Mute mic</button>
+    <button type="button" id="end-btn" hidden>End</button>
+    <label class="meta"><input type="checkbox" id="headphones" /> I'm wearing headphones (let me interrupt)</label>
+  </div>
+  <p id="status" class="assistant-status" role="status">Not connected.</p>
+
+  <div id="transcript" class="transcript" aria-live="polite"></div>
+
+  <form id="text-form" class="text-form" autocomplete="off">
+    <label for="text-input" class="meta">Or type:</label>
+    <input id="text-input" maxlength="2000" placeholder="e.g. add a dozen eggs to the fridge" />
+    <button type="submit">Send</button>
+  </form>
+
+  <noscript><p>The assistant needs JavaScript.</p></noscript>
+  <script is:inline type="module" src="/js/app/assistant.js"></script>
+</App>

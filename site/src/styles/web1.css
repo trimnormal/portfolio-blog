@@ -161,3 +161,19 @@ table.stack th { text-align: left; white-space: nowrap; background: var(--code-b
 .resume .role .meta { display: block; }
 .resume ul { margin-top: 0.2rem; }
 .resume li { margin: 0.25rem 0; }
+
+/* Household assistant */
+.assistant-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.assistant-status { font-family: "Courier New", Courier, monospace; font-size: 0.95rem; color: var(--muted); }
+.transcript {
+  border: 2px inset var(--rule);
+  background: var(--bg);
+  min-height: 12rem;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+}
+.transcript .line { margin: 0.4rem 0; }
+.transcript .line.user strong { color: var(--muted); }
+.text-form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.75rem; }
+.text-form input { flex: 1 1 16rem; font: inherit; padding: 0.2rem 0.3rem; border: 2px inset var(--rule); background: var(--bg); color: var(--fg); }
