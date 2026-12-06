@@ -259,7 +259,9 @@ Typed chat, relayed to the agent's HTTP entrypoint (25 s timeout).
 Responses:
 
 - Warm-up: `{"warm": true}`.
-- Message: `{"reply": "plain text"}`, plus `"proposal"` when the manager proposed changes from photos:
+- Message: `{"reply": "plain text"}`, plus `"proposal"` when this message changed the session's open
+  draft (photos, or items mentioned while unpacking). It's also returned once the draft was applied
+  or dismissed in words (`status` not `pending`), so the page can close its card:
 
 ```json
 {
@@ -267,9 +269,10 @@ Responses:
   "proposal": {
     "id": "<32 hex>",
     "status": "pending",
+    "revision": 2,
     "rows": [
-      {"index": 0, "action": "add", "name": "Eggs", "quantity": 12, "unit": "", "location": "fridge", "expires": "", "note": ""},
-      {"index": 1, "action": "increase", "itemId": "<uuid>", "name": "Milk", "quantity": 1, "unit": "L", "location": "fridge", "current": 1, "note": ""}
+      {"index": 0, "rowId": "<12 hex>", "action": "add", "name": "Eggs", "quantity": 12, "unit": "", "location": "fridge", "expires": "", "note": ""},
+      {"index": 1, "rowId": "<12 hex>", "action": "increase", "itemId": "<uuid>", "name": "Milk", "quantity": 1, "unit": "L", "location": "fridge", "current": 1, "note": ""}
     ]
   }
 }
@@ -278,17 +281,22 @@ Responses:
 Row `action`s: `add` (new item, `quantity` = starting amount), `increase` / `decrease` (existing
 item, `quantity` = change, never below 0), `remove` (delete the item; no `quantity`).
 
+The session has one open draft ([ADR 0019](./adr/0019-one-open-draft-per-session.md)): the same `id`
+comes back as it grows, with a higher `revision`. `index` is the row's position in this revision;
+`rowId` stays the same for a row across revisions.
+
 Errors: `400` validation; `502` if the agent errored or didn't answer (the message says why when it can).
 
 ### `POST /api/assistant/apply`
 
-Apply or dismiss a photo proposal from its card. Runs in the agent session through `KitchenStore`
+Apply or dismiss a proposal from its card. Runs in the agent session through `KitchenStore`
 with **no model call**, and is recorded in the conversation.
 
 | Body | |
 | --- | --- |
 | `chatId` | UUID |
 | `proposalId` | The proposal's `id` (32 hex chars) |
+| `revision` | Optional: the `revision` the card showed. If the draft changed since, nothing is applied (`409`, "changed since you opened it"). |
 | `rows` | Rows to apply (≤ 50): `[{"index": 0, ...edits}]`. Rows left out are skipped. Editable: `name`, `quantity`, `unit`, `location` for `add`; `quantity` for `increase` / `decrease`. |
 | `dismiss` | `true` to apply nothing |
 
@@ -296,8 +304,8 @@ with **no model call**, and is recorded in the conversation.
 {"applied": ["added Eggs (12, fridge)", "Milk: 1 L → 2 L"], "failed": [], "skipped": []}
 ```
 
-Each proposal applies **once**. `409` if it was already applied or dismissed, or the agent session
-expired ("Send the photos again").
+Each proposal applies **once**. `409` if it was already applied or dismissed, it changed since
+`revision`, or the agent session expired ("Send the photos or items again").
 
 ### `POST /api/assistant/upload-url`
 
@@ -339,7 +347,7 @@ SigV4). `handle_text` in `agent/src/household_agent/main.py`.
 | --- | --- |
 | `{"warm": true}` | `{"warm": true}` |
 | `{"text": "…", "imageKeys": [...]}` | `{"reply": "…", "proposal"?: {...}}` |
-| `{"apply": {"proposalId", "rows", "dismiss"}}` | `{"applied": {"applied": [], "failed": [], "skipped": []}}` |
+| `{"apply": {"proposalId", "rows", "dismiss", "revision"?}}` | `{"applied": {"applied": [], "failed": [], "skipped": []}}` |
 | anything invalid | `{"error": "…"}` (`"unauthorized"` for a bad ticket or someone else's photo) |
 
 ## Agent WebSocket protocol
@@ -363,6 +371,7 @@ session, the server closes with code **`4401`** before accepting.
 | `{"type": "audio", "data": "<base64>", "rate": 24000}` | PCM16 speech to play |
 | `{"type": "transcript", "role": "user"\|"assistant", "id": "…", "text": "…", "final": bool}` | Partial (`final: false`) and final transcripts; same `id` = same utterance |
 | `{"type": "tool", "names": ["household_manager"]}` | The voice model is calling the manager |
+| `{"type": "proposal", "proposal": {...}}` | A spoken request changed the open draft; same shape as `POST /api/assistant/message`'s `proposal` |
 | `{"type": "interrupted"}` | Barge-in: drop queued playback |
 | `{"type": "status", "text": "…"}` | E.g. `"reconnecting voice"`, `"ended after a quiet spell"` |
 | `{"type": "error", "text": "…"}` | A bad client frame; the connection stays open |

@@ -49,7 +49,9 @@ When a request refers to something earlier ("those", "that one", "and the eggs?"
 tool as-is instead of asking what they mean."""
 
 
-def make_household_manager_tool(manager: HouseholdManager):
+def make_household_manager_tool(manager: HouseholdManager, on_draft=None):
+    """on_draft: async callback given the draft when a spoken request changed it (the page's card)."""
+
     @tool
     async def household_manager(request: str) -> str:
         """Ask the household manager to look up or change household data (kitchen inventory, expiry dates, shopping).
@@ -58,10 +60,14 @@ def make_household_manager_tool(manager: HouseholdManager):
             request: What the family member wants, in plain words, e.g. "add two litres of milk to the fridge".
         """
         try:
-            return await manager.ask(request, "spoken")
+            reply, draft = await asyncio.to_thread(manager.ask_with_proposal, request, "spoken")
         except Exception:
             logger.exception("household_manager failed")
             return "Sorry, I couldn't reach the household records just now."
+        if draft and on_draft:
+            with contextlib.suppress(Exception):  # the page may have gone; the reply still matters
+                await on_draft(draft)
+        return reply
 
     return household_manager
 
@@ -73,7 +79,7 @@ def kitchen_table():
     return boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
 
 
-def build_voice_agent(caller: ticket.Caller, manager: HouseholdManager) -> BidiAgent:
+def build_voice_agent(caller: ticket.Caller, manager: HouseholdManager, on_draft=None) -> BidiAgent:
     model = BedrockNovaSonicModel(
         model_id=VOICE_MODEL_ID,
         voice=caller.voice or VOICE_ID,
@@ -81,7 +87,7 @@ def build_voice_agent(caller: ticket.Caller, manager: HouseholdManager) -> BidiA
     )
     return BidiAgent(
         model=model,
-        tools=[make_household_manager_tool(manager)],
+        tools=[make_household_manager_tool(manager, on_draft)],
         system_prompt=SYSTEM_PROMPT.format(name=caller.name),
         messages=manager.recent_exchanges(),  # what was just typed in this page's chat
     )
@@ -177,7 +183,11 @@ def handle_text(payload, context, make_manager=session_manager) -> dict:
 def handle_apply(data: dict, manager: HouseholdManager) -> dict:
     """The proposal card's Apply / Dismiss: applied through KitchenStore, no model call."""
     try:
-        result = manager.resolve_proposal(str(data.get("proposalId")), data.get("rows"), data.get("dismiss") is True)
+        revision = data.get("revision")
+        revision = revision if isinstance(revision, int) and not isinstance(revision, bool) else None
+        result = manager.resolve_proposal(
+            str(data.get("proposalId")), data.get("rows"), data.get("dismiss") is True, revision
+        )
     except proposals.ProposalError as err:
         return {"error": str(err)}
     except Exception:
@@ -236,7 +246,10 @@ async def conversation(websocket, context):
     await websocket.accept()
     logger.info(json.dumps({"event": "conversation_start", "caller": caller.sub, "conv": caller.conversation_id}))
 
-    agent = build_voice_agent(caller, session_manager(session_id, caller))
+    async def show_draft(draft):  # a spoken request changed the draft: update the page's card
+        await websocket.send_json({"type": "proposal", "proposal": draft})
+
+    agent = build_voice_agent(caller, session_manager(session_id, caller), show_draft)
     activity = Activity()
 
     async def receive():

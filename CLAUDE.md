@@ -76,11 +76,12 @@ One CloudFront distribution serves everything, on the **flat-rate Free plan**:
     - The browser re-encodes photos through a canvas (max 1600 px; drops EXIF/GPS), then POSTs straight to the bucket (CORS allows our origin only; objects expire after 7 days).
     - The agent accepts only keys under the caller's session, checks the bytes are really JPEG (S3 can't), and strips APP1/EXIF (`photos.py`).
     - Up to **5 photos per message** (`imageKeys`; the older single `imageKey` still works). They're uploaded in parallel and sent to the manager in one turn.
-    - **Photo proposals (`proposals.py`):** the manager never writes straight from a photo.
-      - It calls `propose_photo_changes`: rows of add / increase / decrease / remove, checked against the inventory. Typed replies carry the proposal, and the page renders it as a card with a checkbox and editable fields per row.
+    - **Proposals (`proposals.py`, [ADR 0019](docs/adr/0019-one-open-draft-per-session.md)):** the manager never writes straight from a photo.
+      - Each session has **one open draft**. `propose_changes` adds rows of add / increase / decrease / remove, checked against the inventory; rows matching one already there merge (quantities add). Photos, typing and voice all feed the same draft; `revise_proposal` edits or drops rows.
+      - Typed replies carry the draft, and spoken changes push a `proposal` WebSocket frame. The page renders it as a card with a checkbox and editable fields per row, replacing the previous card and keeping the person's edits by `rowId`. Every change bumps `revision`; Apply sends the revision it showed and is refused if the draft changed since.
       - **Apply/Dismiss** goes to `POST /api/assistant/apply`, which the agent runs through `KitchenStore` with **no model call**. It's recorded in the shared conversation, so follow-ups and voice know about it.
-      - A confirmation in words ("yes, skip the pickles"), typed or spoken, goes through `apply_photo_proposal`.
-      - **Each proposal applies once** (`status` is set before writing), so the card and words can't double-count. Proposals live in the agent session: an expired session means sending the photos again.
+      - A confirmation in words ("yes, skip the pickles"), typed or spoken, goes through `apply_proposal`.
+      - **Each proposal applies once** (`status` is set before writing), so the card and words can't double-count. The draft lives in the agent session: an expired session means sending the photos again.
     - `view_latest_photo` lets voice requests use the last shared photos.
   - Tickets carry the session ID they were issued for and are refused on any other session, over HTTP (`context.session_id`) and WebSocket (`x-amzn-bedrock-agentcore-runtime-session-id`) alike.
   - **Voice chat** is described below. The browser opens a WebSocket **directly to AgentCore Runtime** (`agent/`, zip-deployed). Flow:

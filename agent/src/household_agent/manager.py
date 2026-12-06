@@ -7,7 +7,6 @@ across modes. Kitchen tools wrap familyapi.kitchen.KitchenStore, the same code t
 
 from __future__ import annotations
 
-import asyncio
 import datetime as dt
 import json
 import os
@@ -57,21 +56,29 @@ important few) and mention the full list is on the shopping page in the family a
 When someone says they bought something on the list, check it off with restock so the kitchen
 quantity goes up (if the kitchen didn't have it, restock adds it to the pantry: mention that).
 
-Photos: a family member may share up to five photos at once (groceries, a shelf, the fridge) and
-ask you to add or remove what's in them. Count each item once even if it shows up in several
-photos. If a request mentions a photo but none is attached, use view_latest_photo. Never change
-the inventory directly from a photo; go through a proposal:
-- Call kitchen_list, then propose_photo_changes once with every change: "add" for new items,
-  "increase"/"decrease" (by an amount) or "remove" for items already in the inventory (use their
-  item_id), with an approximate quantity, a sensible location, and a short note when unsure.
-  Groceries being put away usually mean add/increase; items used up or thrown away mean decrease.
-- For [typed]: the proposal is shown as a card just below your reply, where they can edit and
-  apply it, so reply with one short sentence (mention anything you weren't sure about) and don't
-  list the items.
-- For [spoken]: briefly say what you found and ask whether to go ahead.
-- If they confirm in words ("yes", "all but the pickles", "only two milks"), call
-  apply_photo_proposal with their changes. Never add those items with the kitchen tools yourself:
-  the proposal can be applied only once, which prevents double counting."""
+Photos and unpacking: a family member may share photos (up to five at once, and more in later
+messages) of groceries, a shelf or the fridge, and ask you to add or remove what's in them. Count
+each item once even if it shows up in several photos of the same message. If a request mentions a
+photo but none is attached, use view_latest_photo. Never change the inventory directly from a
+photo; go through the draft proposal:
+- The conversation has at most one open draft. propose_changes ADDS to it (or opens one), so pass
+  only what's new in this request, never rows already in the draft: a second identical row would
+  count the item twice. Call kitchen_list first, then propose_changes once with every new change:
+  "add" for new items, "increase"/"decrease" (by an amount) or "remove" for items already in the
+  inventory (use their item_id), with an approximate quantity, a sensible location, an expiry
+  date when one is visible or said, and a short note when unsure. Groceries being put away
+  usually mean add/increase; items used up or thrown away mean decrease.
+- While a draft is open, items they mention as part of the same unpacking ("also three eggs",
+  "and this one expires Friday") go into the draft too, through propose_changes or revise_proposal.
+  Corrections ("that's two of those", "skip the pickles", "the milk is oat milk") use
+  revise_proposal on the rows the draft already has.
+- For [typed]: the draft is shown as a card just below your reply, where they can edit and apply
+  it, so reply with one short sentence (mention anything you weren't sure about) and don't list
+  the items.
+- For [spoken]: briefly say what you added and ask whether there's more or whether to go ahead.
+- If they confirm in words ("yes", "that's everything", "all but the pickles"), call
+  apply_proposal with their changes. Never add those items with the kitchen tools yourself: the
+  draft can be applied only once, which prevents double counting."""
 
 
 def _json(value: Any) -> str:
@@ -275,9 +282,15 @@ def shopping_tools(store: ShoppingStore, actor: str) -> list:
 
 
 def proposal_tools(manager: HouseholdManager) -> list:
+    def result(problems: list[str]) -> str:
+        draft = manager.draft
+        return _json({"draft": draft.public() if draft else None, "problems": problems})
+
     @tool
-    def propose_photo_changes(changes: list[dict]) -> str:
-        """Propose inventory changes from a photo for the family member to review (nothing is changed yet).
+    def propose_changes(changes: list[dict]) -> str:
+        """Add inventory changes to the open draft for the family member to review (nothing is changed
+        yet). Opens a draft if there isn't one. Pass only new changes: rows matching one already in the
+        draft add to its quantity. Returns the whole draft with row indexes.
 
         Args:
             changes: One object per change: {"action": "add"|"increase"|"decrease"|"remove",
@@ -286,43 +299,52 @@ def proposal_tools(manager: HouseholdManager) -> list:
                 "unit": e.g. "L" (add only), "location": pantry|fridge|freezer|spices|other (add only),
                 "expires": optional YYYY-MM-DD (add only), "note": optional short note, e.g. "might be oat milk"}.
         """
-        proposal, problems = proposals.build(changes, manager.store)
-        if proposal is not None:
-            manager.remember_proposal(proposal)
-        return _json(
-            {
-                "proposal_id": proposal.id if proposal else None,
-                "rows": proposal.public()["rows"] if proposal else [],
-                "problems": problems,
-            }
-        )
+        rows, problems = proposals.check(changes, manager.store)
+        if rows:
+            problems += manager.add_to_draft(rows)
+        return result(problems)
 
     @tool
-    def apply_photo_proposal(
-        proposal_id: str, skip: list[int] | None = None, quantities: dict[str, float] | None = None
-    ) -> str:
-        """Apply a photo proposal the family member confirmed in words. Each proposal can be applied once.
+    def revise_proposal(edits: list[dict]) -> str:
+        """Correct rows of the open draft before it's applied. Returns the whole draft (indexes shift
+        after a drop).
 
         Args:
-            proposal_id: The proposal_id returned by propose_photo_changes.
+            edits: One object per row: {"index": row index from the draft, "drop": true to take the row
+                out, or new values: "quantity", and for add rows "name", "unit", "location", "expires"
+                (YYYY-MM-DD); "note" for any row}.
+        """
+        draft = manager.draft
+        if draft is None:
+            return _json({"error": "There's no open draft in this conversation"})
+        problems = draft.revise(edits)
+        manager.draft_touched = True
+        return result(problems)
+
+    @tool
+    def apply_proposal(skip: list[int] | None = None, quantities: dict[str, float] | None = None) -> str:
+        """Apply the open draft once the family member confirmed it in words. It can be applied once.
+
+        Args:
             skip: Row indexes they don't want.
             quantities: Corrected quantities by row index, e.g. {"0": 2}.
         """
-        proposal = manager.proposals.get(proposal_id)
-        if proposal is None:
-            return _json({"error": "No such proposal in this conversation"})
+        draft = manager.draft
+        if draft is None:
+            return _json({"error": "There's no open draft in this conversation"})
         skip_set = set(skip or [])
         rows = [
             {"index": i, **({"quantity": (quantities or {})[str(i)]} if str(i) in (quantities or {}) else {})}
-            for i in range(len(proposal.rows))
+            for i in range(len(draft.rows))
             if i not in skip_set
         ]
+        manager.draft_touched = True
         try:
-            return _json(proposals.apply(proposal, rows, manager.store, manager.actor))
+            return _json(proposals.apply(draft, rows, manager.store, manager.actor))
         except proposals.ProposalError as err:
             return _json({"error": str(err)})
 
-    return [propose_photo_changes, apply_photo_proposal]
+    return [propose_changes, revise_proposal, apply_proposal]
 
 
 class HouseholdManager:
@@ -332,8 +354,9 @@ class HouseholdManager:
         self._lock = threading.Lock()  # Strands agents aren't safe to call concurrently
         self.latest_photos: list[bytes] = []  # most recent photos shared in this session
         self.store, self.actor = store, caller_name
-        self.proposals: dict[str, proposals.Proposal] = {}  # this conversation's photo proposals
-        self._turn_proposal: proposals.Proposal | None = None  # proposed during the current turn
+        self.proposals: dict[str, proposals.Proposal] = {}  # this conversation's proposals, by id
+        self._draft: proposals.Proposal | None = None  # the open one, which every channel adds to
+        self.draft_touched = False  # the draft changed during the current turn
         if model is None:
             from strands.models.bedrock import BedrockModel
 
@@ -373,24 +396,32 @@ class HouseholdManager:
 
         return view_latest_photo
 
-    def remember_proposal(self, proposal: proposals.Proposal) -> None:
-        self.proposals[proposal.id] = proposal
+    @property
+    def draft(self) -> proposals.Proposal | None:
+        """The open draft; once it's applied or dismissed the next proposal starts a new one."""
+        return self._draft if self._draft is not None and self._draft.status == "pending" else None
+
+    def add_to_draft(self, rows: list[dict[str, Any]]) -> list[str]:
+        """Merge checked rows into the open draft, opening one if needed. Returns problems."""
+        self.draft_touched = True
+        if self.draft is not None:
+            return self.draft.merge(rows)
+        self._draft, problems = proposals.new(rows)
+        self.proposals[self._draft.id] = self._draft
         while len(self.proposals) > 10:
             del self.proposals[next(iter(self.proposals))]
-        self._turn_proposal = proposal
-
-    def ask_sync(self, request: str, channel: str = "typed", images: list[bytes] | None = None) -> str:
-        return self.ask_with_proposal(request, channel, images)[0]
+        return problems
 
     def ask_with_proposal(
         self, request: str, channel: str = "typed", images: list[bytes] | None = None
     ) -> tuple[str, dict[str, Any] | None]:
         """channel: "typed" or "spoken" (tells the model how to phrase the answer).
 
-        Returns the reply and, if the model proposed photo changes this turn, the proposal.
+        Returns the reply and, if the draft changed this turn, the draft (also when it was just
+        applied in words, so the page can close its card).
         """
         with self._lock:  # typed and spoken requests in one session take turns
-            self._turn_proposal = None
+            self.draft_touched = False
             prompt: Any = f"[{channel}] {request}"
             if images:
                 self.latest_photos = list(images)
@@ -400,25 +431,28 @@ class HouseholdManager:
                     *({"image": {"format": "jpeg", "source": {"bytes": b}}} for b in images),
                 ]
             reply = str(self.agent(prompt)).strip() or "Done."
-            proposal = self._turn_proposal
-            return reply, (proposal.public() if proposal and proposal.status == "pending" else None)
+            draft = self._draft if self.draft_touched else None
+            return reply, (draft.public() if draft else None)
 
-    def resolve_proposal(self, proposal_id: str, rows: Any, dismiss: bool = False) -> dict[str, Any]:
+    def resolve_proposal(
+        self, proposal_id: str, rows: Any, dismiss: bool = False, revision: int | None = None
+    ) -> dict[str, Any]:
         """Apply (or dismiss) a proposal from the page's card: no model call, but recorded in the
-        conversation so later typed or spoken requests know what changed."""
+        conversation so later typed or spoken requests know what changed. revision: the version
+        the card showed; if the draft changed since (a photo or request added to it), nothing
+        happens and the card must be refreshed."""
         with self._lock:
             proposal = self.proposals.get(proposal_id)
             if proposal is None:
-                raise proposals.ProposalError("That proposal has expired. Send the photos again.")
+                raise proposals.ProposalError("That proposal has expired. Send the photos or items again.")
             if dismiss:
-                if proposal.status != "pending":
-                    raise proposals.ProposalError(f"That proposal was already {proposal.status}.")
+                proposal.expect(revision)
                 proposal.status = "dismissed"
                 result: dict[str, Any] = {"applied": [], "failed": [], "skipped": [r["name"] for r in proposal.rows]}
-                said, answered = "Dismissed the photo proposal.", "Okay, I didn't change anything."
+                said, answered = "Dismissed the proposal.", "Okay, I didn't change anything."
             else:
-                result = proposals.apply(proposal, rows, self.store, self.actor)
-                said = "Applied the photo proposal from the card."
+                result = proposals.apply(proposal, rows, self.store, self.actor, revision)
+                said = "Applied the proposal from the card."
                 answered = (
                     "; ".join(
                         [
@@ -433,9 +467,6 @@ class HouseholdManager:
                 self.agent.messages.append({"role": "user", "content": [{"text": f"[typed] {said}"}]})
                 self.agent.messages.append({"role": "assistant", "content": [{"text": answered}]})
             return {**result, "summary": answered, "status": proposal.status}
-
-    async def ask(self, request: str, channel: str = "spoken") -> str:
-        return await asyncio.to_thread(self.ask_sync, request, channel)
 
     def recent_exchanges(self, limit: int = 4) -> list[dict[str, Any]]:
         """The last few request/answer pairs as plain text messages (tool traffic dropped).
