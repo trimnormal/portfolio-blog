@@ -5,8 +5,15 @@ requires-python = ">=3.13"
 # Runtime: stdlib + boto3 (provided by the Lambda runtime). Nothing to bundle.
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "boto3"]  # boto3/botocore ship with the Lambda runtime
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "familyapi"

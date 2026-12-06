@@ -77,66 +77,109 @@ def _public(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _item_id(req: Request) -> str:
+def parse_item_id(raw: str) -> str:
     try:
-        return str(uuid.UUID(req.path.rsplit("/", 1)[-1]))
+        return str(uuid.UUID(raw))
     except ValueError as exc:
         raise HttpError(400, "Invalid item id") from exc
 
 
-def _stamp(req: Request) -> dict[str, str]:
-    assert req.user is not None
-    who = req.user.get("name") or req.user.get("email") or req.user["sub"]
-    return {"updatedAt": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), "updatedBy": who}
+def actor_name(user: dict[str, Any]) -> str:
+    return user.get("name") or user.get("email") or user["sub"]
 
+
+class KitchenStore:
+    """Kitchen inventory domain logic, shared by the HTTP API and the household agent.
+
+    Inputs are validated with validate(); errors are HttpError (status + message), which the
+    API returns as JSON and the agent reads back to the model as plain text.
+    """
+
+    def __init__(self, table: Table) -> None:
+        self.table = table
+
+    @staticmethod
+    def _stamp(actor: str) -> dict[str, str]:
+        return {"updatedAt": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), "updatedBy": actor}
+
+    @staticmethod
+    def _key(item_id: str) -> dict[str, str]:
+        return {"pk": PK, "sk": f"{SK_PREFIX}{parse_item_id(item_id)}"}
+
+    def list(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        kwargs: dict[str, Any] = {
+            "KeyConditionExpression": "pk = :pk AND begins_with(sk, :sk)",
+            "ExpressionAttributeValues": {":pk": PK, ":sk": SK_PREFIX},
+        }
+        while True:
+            page = self.table.query(**kwargs)
+            items.extend(page.get("Items", []))
+            if "LastEvaluatedKey" not in page:
+                break
+            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+        order = {loc: i for i, loc in enumerate(LOCATIONS)}
+        items.sort(key=lambda i: (order.get(i.get("location"), 99), i.get("name", "").lower()))
+        return [_public(i) for i in items]
+
+    def get(self, item_id: str) -> dict[str, Any] | None:
+        wanted = parse_item_id(item_id)  # validate before searching, even if the list is empty
+        return next((i for i in self.list() if i["id"] == wanted), None)
+
+    def create(self, data: Any, actor: str) -> dict[str, Any]:
+        item = {"pk": PK, "sk": f"{SK_PREFIX}{uuid.uuid4()}", **validate(data), **self._stamp(actor)}
+        self.table.put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
+        return _public(item)
+
+    def update(self, item_id: str, data: Any, actor: str) -> dict[str, Any]:
+        """Replace an item's fields (all fields validated, missing ones take defaults)."""
+        fields = {**validate(data), **self._stamp(actor)}
+        try:
+            result = self.table.update_item(
+                Key=self._key(item_id),
+                UpdateExpression="SET " + ", ".join(f"#{k} = :{k}" for k in fields),
+                ConditionExpression="attribute_exists(sk)",
+                ExpressionAttributeNames={f"#{k}": k for k in fields},
+                ExpressionAttributeValues={f":{k}": v for k, v in fields.items()},
+                ReturnValues="ALL_NEW",
+            )
+        except Exception as exc:  # botocore ClientError; not imported so tests don't need boto3
+            if getattr(exc, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                # 409, not 404: CloudFront swaps 404s for the site's HTML 404 page.
+                raise HttpError(409, "That item was deleted by someone else") from exc
+            raise
+        return _public(result["Attributes"])
+
+    def patch(self, item_id: str, changes: dict[str, Any], actor: str) -> dict[str, Any]:
+        """Change only some fields (e.g. quantity), keeping the rest."""
+        current = self.get(item_id)
+        if current is None:
+            raise HttpError(409, "That item no longer exists")
+        merged = {k: current[k] for k in ("name", "quantity", "unit", "location", "expires", "notes")}
+        merged.update({k: v for k, v in changes.items() if k in merged})
+        return self.update(item_id, merged, actor)
+
+    def delete(self, item_id: str) -> None:
+        self.table.delete_item(Key=self._key(item_id))
+
+
+# HTTP handlers: thin wrappers over KitchenStore.
 
 def list_items(table: Table, req: Request) -> Response:
-    items: list[dict[str, Any]] = []
-    kwargs: dict[str, Any] = {
-        "KeyConditionExpression": "pk = :pk AND begins_with(sk, :sk)",
-        "ExpressionAttributeValues": {":pk": PK, ":sk": SK_PREFIX},
-    }
-    while True:
-        page = table.query(**kwargs)
-        items.extend(page.get("Items", []))
-        if "LastEvaluatedKey" not in page:
-            break
-        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
-    order = {loc: i for i, loc in enumerate(LOCATIONS)}
-    items.sort(key=lambda i: (order.get(i.get("location"), 99), i.get("name", "").lower()))
-    return json_response({"items": [_public(i) for i in items]})
+    return json_response({"items": KitchenStore(table).list()})
 
 
 def create_item(table: Table, req: Request) -> Response:
-    fields = validate(req.json())
-    item = {"pk": PK, "sk": f"{SK_PREFIX}{uuid.uuid4()}", **fields, **_stamp(req)}
-    table.put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
-    return json_response(_public(item), status=201)
+    assert req.user is not None
+    return json_response(KitchenStore(table).create(req.json(), actor_name(req.user)), status=201)
 
 
 def update_item(table: Table, req: Request) -> Response:
-    item_id = _item_id(req)
-    fields = {**validate(req.json()), **_stamp(req)}
-    names = {f"#{k}": k for k in fields}
-    values = {f":{k}": v for k, v in fields.items()}
-    try:
-        result = table.update_item(
-            Key={"pk": PK, "sk": f"{SK_PREFIX}{item_id}"},
-            UpdateExpression="SET " + ", ".join(f"#{k} = :{k}" for k in fields),
-            ConditionExpression="attribute_exists(sk)",
-            ExpressionAttributeNames=names,
-            ExpressionAttributeValues=values,
-            ReturnValues="ALL_NEW",
-        )
-    except Exception as exc:  # botocore ClientError; not imported so tests don't need boto3
-        if getattr(exc, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            # 409, not 404: CloudFront swaps 404s for the site's HTML 404 page.
-            raise HttpError(409, "That item was deleted by someone else") from exc
-        raise
-    return json_response(_public(result["Attributes"]))
+    assert req.user is not None
+    item_id = req.path.rsplit("/", 1)[-1]
+    return json_response(KitchenStore(table).update(item_id, req.json(), actor_name(req.user)))
 
 
 def delete_item(table: Table, req: Request) -> Response:
-    item_id = _item_id(req)
-    table.delete_item(Key={"pk": PK, "sk": f"{SK_PREFIX}{item_id}"})
+    KitchenStore(table).delete(req.path.rsplit("/", 1)[-1])
     return Response(status=204)

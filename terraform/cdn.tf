@@ -40,6 +40,7 @@ resource "aws_cloudfront_function" "viewer_response" {
   publish = true
   code = templatefile("${path.module}/cf-functions/viewer-response.js", {
     domain = var.domain_name
+    region = "us-east-1"
   })
 }
 

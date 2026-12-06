@@ -1,0 +1,29 @@
+[project]
+name = "household-agent"
+version = "0.1.0"
+description = "Household voice assistant on AgentCore Runtime (Nova Sonic voice, Claude household manager)"
+readme = "README.md"
+authors = [
+    { name = "trimnormal", email = "110256975+trimnormal@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "bedrock-agentcore>=1.30.0",
+    "familyapi",
+    "strands-agents[bidi]>=1.69.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+familyapi = { path = "../api", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

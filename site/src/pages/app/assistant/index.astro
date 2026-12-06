@@ -1,0 +1,44 @@
+---
+import App from '../../../layouts/App.astro';
+---
+<App title="Household assistant">
+  <h1>Household assistant</h1>
+  <p class="meta">
+    Type a question, or start a voice chat. It can check and update the kitchen inventory:
+    "we're out of milk", "what's expiring this week?"
+  </p>
+
+  <div id="transcript" class="transcript" aria-live="polite">
+    <p id="empty-note" class="meta">Nothing yet. Say hello.</p>
+  </div>
+
+  <form id="text-form" class="text-form" autocomplete="off">
+    <label for="text-input" class="visually-hidden">Message</label>
+    <input id="text-input" maxlength="2000" placeholder="Type a message, e.g. add a dozen eggs to the fridge" />
+    <button type="submit" id="send-btn">Send</button>
+  </form>
+
+  <section class="voice-panel" aria-label="Voice chat">
+    <button type="button" id="voice-start" class="voice-start">&#9679; Start voice chat</button>
+    <div id="voice-live" class="voice-live" hidden>
+      <span class="voice-on">&#9679; Voice chat on</span>
+      <span id="voice-state" class="voice-state" role="status">Off</span>
+      <span class="voice-buttons">
+        <button type="button" id="voice-mute">Mute mic</button>
+        <button type="button" id="voice-end" class="voice-end">End voice chat</button>
+      </span>
+    </div>
+    <p id="voice-note" class="meta" role="status"></p>
+  </section>
+
+  <details class="settings">
+    <summary>Settings</summary>
+    <label>
+      <input type="checkbox" id="barge-in" />
+      Let me interrupt the assistant while it's talking. Use headphones, or it may hear itself.
+    </label>
+  </details>
+
+  <noscript><p>The assistant needs JavaScript.</p></noscript>
+  <script is:inline type="module" src="/js/app/assistant.js"></script>
+</App>

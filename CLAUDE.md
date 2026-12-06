@@ -16,7 +16,14 @@ node site/scripts/og-card.mjs     # regenerate the share card, then commit the P
 cd api && uv run --group dev pytest
 cd api && uv run --group dev pytest tests/test_kitchen.py::test_crud_flow   # single test
 
+# Household agent (Strands BidiAgent on AgentCore Runtime)
+cd agent && uv run pytest
+cd agent && SESSION_KEY=dev uv run python -m household_agent.main          # local ws://localhost:8080/ws
+cd agent && SESSION_KEY=dev uv run python scripts/local_client.py --text "What's in the fridge?"
+cd agent && uv run python scripts/e2e_deployed.py question.wav              # 16 kHz mono WAV, via the live site
+
 # Infra (AWS creds come from the SSO `default` profile: `aws sso login`)
+scripts/build-agent.sh            # REQUIRED before terraform: produces build/agent.zip (deterministic)
 cd terraform && terraform plan
 uvx checkov -d terraform --framework terraform --quiet --compact   # CI fails on any finding
 
@@ -35,6 +42,15 @@ One CloudFront distribution serves everything, on the **flat-rate Free plan**:
 - `/*` → private S3 bucket (OAC). The `viewer-request` function handles the www→apex 301 and directory index rewrites. The `viewer-response` function sets security headers (HSTS, strict CSP).
 - `/app/*` → the same bucket. The `app-gate` CloudFront Function requires a valid session cookie, otherwise it 302s to `/api/auth/login`.
 - `/api/*` → API Gateway HTTP API → `api/src/familyapi` Lambda → DynamoDB single table (`pk=HOUSEHOLD#family`, `sk=KITCHEN#<uuid>`).
+- `/app/assistant/` has two modes over one shared transcript and **one AgentCore session per page**, `<sub>-chat-<chatId>`. AgentCore routes a session ID to the same microVM, so typing and voice share one `HouseholdManager` (`session_manager` in `main.py`). Its history is shared, and requests are tagged `[typed]` or `[spoken]`. A lock serializes the two modes.
+  - **Typed messages** go to `POST /api/assistant/message`. The Lambda relays them with SigV4 to the runtime's HTTP entrypoint (`handle_text`), and the reply comes back as text.
+  - The page sends `{"warm": true}` on load, when it becomes visible again, and every 4 minutes for up to 20 minutes after the last activity. The session is therefore warm before the first message, and **Start voice chat connects in about 0.6 s instead of about 5 s**.
+  - When voice starts, Nova gets the session's recent typed exchanges as history (`recent_exchanges`). Its prompt tells it to pass follow-ups to the manager.
+  - Tickets carry the session ID they were issued for and are refused on any other session, over HTTP (`context.session_id`) and WebSocket (`x-amzn-bedrock-agentcore-runtime-session-id`) alike.
+  - **Voice chat** is described below. The browser opens a WebSocket **directly to AgentCore Runtime** (`agent/`, zip-deployed). Flow:
+  1. `POST /api/assistant/connect` (`familyapi/assistant.py`) signs a 60 s SigV4 query-string `wss://` URL with botocore. It carries `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket`, an HMAC ticket made with the session key and covered by the SigV4 signature; the runtime allowlists that header.
+  2. `household_agent/main.py` verifies the ticket and runs a Strands `BidiAgent` on Nova Sonic.
+  3. Nova's single tool, `household_manager`, delegates to a Claude agent (`manager.py`, Bedrock, effort `low`). Its kitchen tools wrap `familyapi.kitchen.KitchenStore`, the same code the HTTP API uses.
 - `auth.<domain>` → Cognito managed login: passkeys plus email OTP sent through SES, no self sign-up, `family` group required.
 
 ### Auth (Backend-for-Frontend pattern)
@@ -64,6 +80,11 @@ The Lambda does the OAuth code + PKCE exchange server-side, using the client sec
 - **Terraform state is shared** (`s3://zc-portfolio-app-tf-state/portfolio-blog/terraform.tfstate`). Planning from a branch that lacks resources shows them as destroys. Plan and apply from up-to-date `main`.
 - **GitHub OIDC trust is pinned to immutable IDs** (`github_owner_id` / `github_repo_id` in `terraform.tfvars`). Recreating the repo changes the repo ID.
 - **SES is in sandbox mode**: Cognito can only email verified addresses. `add-family-member.sh` triggers that verification.
+- **Nova Sonic only ends a turn while audio is streaming.** The agent feeds it silence whenever the browser isn't sending mic audio, which is what makes typed input work. An idle watchdog ends quiet conversations (`IDLE_TIMEOUT_S`) so open tabs stop billing.
+- **Bedrock IAM:** `InvokeModelWithBidirectionalStream` is authorized by `bedrock:InvokeModel` (there is no separate action).
+- **This account's Bedrock quota is 0 for Claude models newer than 4.6** (needs an AWS support case). The manager uses `us.anthropic.claude-opus-4-6-v1`; switch with `MANAGER_MODEL_ID` in `terraform/agent.tf`. Opus 4.6 needs `thinking: {type: "adaptive"}` sent explicitly.
+- **CSP is per path:** only `/app/*` gets `connect-src … wss://bedrock-agentcore.us-east-1.amazonaws.com` and `microphone=(self)`, set in `viewer-response.js` by request URI.
+- **Browser audio:** capture runs at the native rate and the worklet resamples to 16 kHz PCM16 in 640-sample frames. Playback runs in its own 24 kHz `AudioContext`, because Firefox can't connect nodes across sample rates. The mic is gated while the assistant speaks unless "headphones" is checked.
 - **Passkeys are per ecosystem**: iCloud Keychain vs Google Password Manager. Each device registers its own via `/api/auth/passkey`.
 
 ## Privacy (public repo)
