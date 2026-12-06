@@ -44,6 +44,7 @@ scripts/add-family-member.sh email "Name"   # Cognito user + SES recipient verif
 ```
 
 CI (`.github/workflows/`):
+- **Lockfiles are committed** (`api/uv.lock`, `agent/uv.lock`, `site/package-lock.json`, `terraform/.terraform.lock.hcl`): update and commit them with any dependency change. CI fails on a stale one (`UV_LOCKED=1`, `npm ci`, `init -lockfile=readonly`).
 - **`ci.yml`** runs on every PR and on `main`: API and agent ruff lint/format checks and tests, a site build with an inline-CSP check, and `terraform fmt`/`validate`. It has **no AWS credentials**; PR code must never get them, because the state holds secrets and the logs are public.
 - **`terraform.yml`** runs on `main` for `terraform/`, `agent/`, `api/` and `scripts/build-agent.sh`:
   - The **plan** job runs in environment `terraform-plan` with role `github-terraform-plan`: `ReadOnlyAccess` plus the state lock, and **explicit denies on household data** (photos, DynamoDB items, Cognito users).
