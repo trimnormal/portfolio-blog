@@ -42,8 +42,11 @@ One CloudFront distribution serves everything, on the **flat-rate Free plan**:
 - `/*` → private S3 bucket (OAC). The `viewer-request` function handles the www→apex 301 and directory index rewrites. The `viewer-response` function sets security headers (HSTS, strict CSP).
 - `/app/*` → the same bucket. The `app-gate` CloudFront Function requires a valid session cookie, otherwise it 302s to `/api/auth/login`.
 - `/api/*` → API Gateway HTTP API → `api/src/familyapi` Lambda → DynamoDB single table (`pk=HOUSEHOLD#family`, `sk=KITCHEN#<uuid>`).
-- `/app/assistant/` has two modes over one shared transcript:
-  - **Typed messages** go to `POST /api/assistant/message`. The Lambda relays them with SigV4 to the runtime's HTTP entrypoint (`InvokeAgentRuntime`, `handle_text` in `main.py`), and the Claude manager answers in text. There's one AgentCore session per browser chat (`<sub>-chat-<chatId>`), which keeps a short history. The page sends `{"warm": true}` on load so the session starts before the first message (cold start is about 8 s).
+- `/app/assistant/` has two modes over one shared transcript and **one AgentCore session per page**, `<sub>-chat-<chatId>`. AgentCore routes a session ID to the same microVM, so typing and voice share one `HouseholdManager` (`session_manager` in `main.py`). Its history is shared, and requests are tagged `[typed]` or `[spoken]`. A lock serializes the two modes.
+  - **Typed messages** go to `POST /api/assistant/message`. The Lambda relays them with SigV4 to the runtime's HTTP entrypoint (`handle_text`), and the reply comes back as text.
+  - The page sends `{"warm": true}` on load, when it becomes visible again, and every 4 minutes for up to 20 minutes after the last activity. The session is therefore warm before the first message, and **Start voice chat connects in about 0.6 s instead of about 5 s**.
+  - When voice starts, Nova gets the session's recent typed exchanges as history (`recent_exchanges`). Its prompt tells it to pass follow-ups to the manager.
+  - Tickets carry the session ID they were issued for and are refused on any other session, over HTTP (`context.session_id`) and WebSocket (`x-amzn-bedrock-agentcore-runtime-session-id`) alike.
   - **Voice chat** is described below. The browser opens a WebSocket **directly to AgentCore Runtime** (`agent/`, zip-deployed). Flow:
   1. `POST /api/assistant/connect` (`familyapi/assistant.py`) signs a 60 s SigV4 query-string `wss://` URL with botocore. It carries `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Ticket`, an HMAC ticket made with the session key and covered by the SigV4 signature; the runtime allowlists that header.
   2. `household_agent/main.py` verifies the ticket and runs a Strands `BidiAgent` on Nova Sonic.

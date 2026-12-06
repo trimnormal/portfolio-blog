@@ -18,8 +18,12 @@ def configured(monkeypatch):
     monkeypatch.setattr(assistant, "_credentials", lambda: Credentials("AKIDEXAMPLE", "secret", "token"))
 
 
-def connect(cfg, cookies=None, headers=ORIGIN):
-    return dispatch(cfg, Request.from_event(make_event("POST", "/api/assistant/connect", cookies=cookies, headers=headers)))
+CHAT_ID = "0b7a9c1e-2d3f-4a5b-9c6d-7e8f90a1b2c3"
+
+
+def connect(cfg, cookies=None, headers=ORIGIN, chat_id=CHAT_ID):
+    event = make_event("POST", "/api/assistant/connect", cookies=cookies, headers=headers, body={"chatId": chat_id})
+    return dispatch(cfg, Request.from_event(event))
 
 
 def test_requires_session(cfg, configured):
@@ -52,16 +56,24 @@ def test_returns_presigned_url_with_verifiable_ticket(cfg, configured):
     assert q["X-Amz-Algorithm"] == "AWS4-HMAC-SHA256" and q["X-Amz-Expires"] == "60" and q["X-Amz-Signature"]
     assert q["X-Amz-Security-Token"] == "token"
     conv = q[assistant.SESSION_PARAM]
-    assert conv.startswith("user-1-") and len(conv) >= 33
+    assert conv == "user-1-chat-" + CHAT_ID.replace("-", "")  # same session as the page's text chat
     ticket = session.verify(q[assistant.TICKET_PARAM], KEY)
     assert ticket["sub"] == "user-1" and ticket["name"] == "Zach" and ticket["conv"] == conv
 
 
-def test_each_connect_gets_a_new_conversation(cfg, configured):
+def test_voice_joins_the_pages_chat_session(cfg, configured):
     import json
-    urls = [json.loads(connect(cfg, cookies=session_cookie()).body)["url"] for _ in range(2)]
-    convs = {parse_qs(urlparse(u).query)[assistant.SESSION_PARAM][0] for u in urls}
-    assert len(convs) == 2
+    def sid(chat_id):
+        url = json.loads(connect(cfg, cookies=session_cookie(), chat_id=chat_id).body)["url"]
+        return parse_qs(urlparse(url).query)[assistant.SESSION_PARAM][0]
+    other = "1c8b0d2f-3e4a-4b6c-8d7e-9f0a1b2c3d4e"
+    assert sid(CHAT_ID) == sid(CHAT_ID) != sid(other)
+
+
+def test_connect_requires_chat_id(cfg, configured):
+    with pytest.raises(HttpError) as err:
+        connect(cfg, cookies=session_cookie(), chat_id="nope")
+    assert err.value.status == 400
 
 
 # --- POST /api/assistant/message ---------------------------------------------------------------

@@ -49,13 +49,26 @@ def _credentials() -> Any:
     return creds.get_frozen_credentials()
 
 
+def chat_session_id(req: Request, data: Any) -> str:
+    """The page's AgentCore session: shared by its typed messages and voice chat (33+ chars)."""
+    assert req.user is not None
+    if not isinstance(data, dict):
+        raise HttpError(400, "Expected a JSON object")
+    try:
+        chat = uuid.UUID(str(data.get("chatId"))).hex
+    except ValueError as exc:
+        raise HttpError(400, "chatId must be a UUID") from exc
+    return f"{req.user['sub']}-chat-{chat}"
+
+
 def connect(cfg: Config, req: Request, credentials: Any = None) -> Response:
     assert req.user is not None
     runtime_arn = os.environ.get("AGENT_RUNTIME_ARN", "")
     if not runtime_arn:
         raise HttpError(503, "Assistant is not configured")
 
-    conversation_id = f"{req.user['sub']}-{uuid.uuid4().hex}"  # AgentCore needs 33+ chars
+    # Same session as the page's text chat, which the page has already warmed up.
+    conversation_id = chat_session_id(req, req.json())
     ticket = session.sign(
         {"sub": req.user["sub"], "name": req.user.get("name") or "", "conv": conversation_id},
         cfg.session_key,
@@ -111,12 +124,7 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
         raise HttpError(503, "Assistant is not configured")
 
     data = req.json()
-    if not isinstance(data, dict):
-        raise HttpError(400, "Expected a JSON object")
-    try:
-        chat = uuid.UUID(str(data.get("chatId"))).hex
-    except ValueError as exc:
-        raise HttpError(400, "chatId must be a UUID") from exc
+    session_id = chat_session_id(req, data)
     warm = data.get("warm") is True  # page opened: start the chat's session ahead of the first message
     text = data.get("text")
     if not warm:
@@ -125,7 +133,6 @@ def message(cfg: Config, req: Request, credentials: Any = None) -> Response:
         if len(text) > MAX_TEXT_CHARS:
             raise HttpError(400, f"text must be at most {MAX_TEXT_CHARS} characters")
 
-    session_id = f"{req.user['sub']}-chat-{chat}"  # per user and chat; 33+ chars
     ticket = session.sign(
         {"sub": req.user["sub"], "name": req.user.get("name") or "", "conv": session_id},
         cfg.session_key,

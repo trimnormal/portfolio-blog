@@ -1,9 +1,11 @@
 // Household assistant page. Two ways in, one shared transcript:
 //
-//  Type  -> POST /api/assistant/message (text in, text out). No audio, no live session. The page
-//           warms the chat's session up when it opens, so the first reply isn't slow.
+//  Type  -> POST /api/assistant/message (text in, text out). No audio, no live session.
 //  Voice -> "Start voice chat": POST /api/assistant/connect -> pre-signed wss:// URL -> live
 //           conversation with the voice model (mic -> 16 kHz PCM16, 24 kHz speech back).
+//
+// Both use one AgentCore session per page (chatId), so they share the conversation, and keeping
+// that session warm means neither the first message nor "Start voice chat" waits for a cold start.
 //
 // Rendering uses textContent only (CSP, and no HTML injection from transcripts or replies).
 import { api } from './common.js';
@@ -25,7 +27,31 @@ const voiceEnd = el('voice-end');
 const voiceNote = el('voice-note');
 const bargeIn = el('barge-in');
 
-const chatId = crypto.randomUUID(); // one text chat per page load (short memory for follow-ups)
+const chatId = crypto.randomUUID(); // this page's session: shared by typing and voice
+
+// --- Keep the session warm while someone is around -------------------------------------------
+// AgentCore reclaims a session after 5 idle minutes. Re-warm every 4 minutes, but only within
+// 20 minutes of the last activity, so an abandoned tab stops keeping a microVM alive.
+const WARM_EVERY_MS = 4 * 60 * 1000;
+const STAY_WARM_FOR_MS = 20 * 60 * 1000;
+let lastActivity = Date.now();
+let lastWarm = 0;
+
+function warm() {
+  if (document.hidden || Date.now() - lastActivity > STAY_WARM_FOR_MS) return;
+  if (Date.now() - lastWarm < 30 * 1000) return;
+  lastWarm = Date.now();
+  api('POST', '/api/assistant/message', { warm: true, chatId }).catch(() => {}); // best effort
+}
+
+function touch() {
+  lastActivity = Date.now();
+}
+
+warm();
+setInterval(warm, WARM_EVERY_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { touch(); warm(); } });
+for (const evt of ['pointerdown', 'keydown']) document.addEventListener(evt, touch, { passive: true });
 
 // --- Transcript ------------------------------------------------------------------------------
 
@@ -52,8 +78,6 @@ function setLineText(p, text, { append = false, pending = false } = {}) {
 }
 
 // --- Text chat -------------------------------------------------------------------------------
-
-api('POST', '/api/assistant/message', { warm: true, chatId }).catch(() => {}); // best effort
 
 textForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -212,7 +236,7 @@ voiceStart.addEventListener('click', async () => {
     return;
   }
   try {
-    const { url } = await api('POST', '/api/assistant/connect');
+    const { url } = await api('POST', '/api/assistant/connect', { chatId });
     await new Promise((resolve, reject) => {
       ws = new WebSocket(url);
       ws.onopen = resolve;

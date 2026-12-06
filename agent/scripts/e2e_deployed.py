@@ -17,6 +17,7 @@ import json
 import sys
 import time
 import urllib.request
+import uuid
 import wave
 
 import boto3
@@ -28,12 +29,14 @@ SITE = "https://zacharycorbishley.com"
 FRAME = 1280  # 40 ms of 16 kHz PCM16
 
 
-def connect_url() -> str:
+def connect_url(chat_id: str | None = None) -> str:
     param = boto3.client("ssm", region_name="us-east-1").get_parameter(Name="/family-apps/api-secrets", WithDecryption=True)
     key = json.loads(param["Parameter"]["Value"])["session_key"]
     cookie = session.sign({"sub": "e2e-test", "name": "Zach", "email": ""}, key, 300)
     req = urllib.request.Request(f"{SITE}/api/assistant/connect", method="POST",
-                                 headers={"origin": SITE, "cookie": f"__Host-session={cookie}"})
+                                 data=json.dumps({"chatId": chat_id or str(uuid.uuid4())}).encode(),
+                                 headers={"origin": SITE, "cookie": f"__Host-session={cookie}",
+                                          "content-type": "application/json"})
     return json.loads(urllib.request.urlopen(req).read())["url"]
 
 

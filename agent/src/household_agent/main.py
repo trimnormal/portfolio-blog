@@ -40,7 +40,10 @@ use the household_manager tool with a clear request in plain words.
 Always say a short phrase out loud first, before calling the tool, such as "One sec, checking." or
 "Okay, adding that now." so the family member isn't left in silence while it works.
 Never invent inventory details; only report what the tool returns.
-If the tool says confirmation is needed, read the summary back and ask before doing it."""
+If the tool says confirmation is needed, read the summary back and ask before doing it.
+The household manager remembers this whole conversation, including anything typed in the chat.
+When a request refers to something earlier ("those", "that one", "and the eggs?"), pass it to the
+tool as-is instead of asking what they mean."""
 
 
 def make_household_manager_tool(manager: HouseholdManager):
@@ -52,7 +55,7 @@ def make_household_manager_tool(manager: HouseholdManager):
             request: What the family member wants, in plain words, e.g. "add two litres of milk to the fridge".
         """
         try:
-            return await manager.ask(request)
+            return await manager.ask(request, "spoken")
         except Exception:
             logger.exception("household_manager failed")
             return "Sorry, I couldn't reach the household records just now."
@@ -67,8 +70,7 @@ def kitchen_table():
     return boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
 
 
-def build_voice_agent(caller: ticket.Caller) -> BidiAgent:
-    manager = HouseholdManager(KitchenStore(kitchen_table()), caller.name, channel="voice")
+def build_voice_agent(caller: ticket.Caller, manager: HouseholdManager) -> BidiAgent:
     model = BedrockNovaSonicModel(
         model_id=VOICE_MODEL_ID,
         voice=VOICE_ID,
@@ -78,15 +80,21 @@ def build_voice_agent(caller: ticket.Caller) -> BidiAgent:
         model=model,
         tools=[make_household_manager_tool(manager)],
         system_prompt=SYSTEM_PROMPT.format(name=caller.name),
+        messages=manager.recent_exchanges(),  # what was just typed in this page's chat
     )
 
 
-# --- Text chat: HTTP invocations (POST /invocations), relayed by the API Lambda -------------------
+# --- Per-session state ------------------------------------------------------------------------------
+# AgentCore routes every request with the same session id to the same microVM, and the page uses
+# one session id (<sub>-chat-<chatId>) for both typed messages and voice chat. So one manager per
+# session gives both modes a shared conversation, and the page's warm-up starts the microVM that
+# the voice chat will later connect to.
 
 MAX_TEXT_CHARS = 2000
-_TEXT_CHATS: dict[str, tuple[HouseholdManager, float]] = {}
-TEXT_CHAT_TTL_S = 30 * 60
-TEXT_CHAT_MAX = 50
+SESSION_HEADER = "x-amzn-bedrock-agentcore-runtime-session-id"
+_SESSIONS: dict[str, tuple[HouseholdManager, float]] = {}
+SESSION_TTL_S = 30 * 60
+SESSIONS_MAX = 50
 
 
 def _header(context, name: str) -> str | None:
@@ -94,26 +102,35 @@ def _header(context, name: str) -> str | None:
     return next((v for k, v in headers.items() if k.lower() == name), None)
 
 
-def _text_manager(session_id: str, caller: ticket.Caller) -> HouseholdManager:
-    """One manager (and so one short conversation history) per text chat session."""
+def session_manager(session_id: str, caller: ticket.Caller) -> HouseholdManager:
+    """The session's manager (one short conversation history shared by typing and voice)."""
     now = time.monotonic()
-    for sid, (_, used) in list(_TEXT_CHATS.items()):
-        if now - used > TEXT_CHAT_TTL_S:
-            del _TEXT_CHATS[sid]
-    if session_id not in _TEXT_CHATS and len(_TEXT_CHATS) >= TEXT_CHAT_MAX:
-        del _TEXT_CHATS[min(_TEXT_CHATS, key=lambda sid: _TEXT_CHATS[sid][1])]
-    manager = _TEXT_CHATS.get(session_id, (None, 0.0))[0]
+    for sid, (_, used) in list(_SESSIONS.items()):
+        if now - used > SESSION_TTL_S:
+            del _SESSIONS[sid]
+    if session_id not in _SESSIONS and len(_SESSIONS) >= SESSIONS_MAX:
+        del _SESSIONS[min(_SESSIONS, key=lambda sid: _SESSIONS[sid][1])]
+    manager = _SESSIONS.get(session_id, (None, 0.0))[0]
     if manager is None:
-        manager = HouseholdManager(KitchenStore(kitchen_table()), caller.name, channel="text")
-    _TEXT_CHATS[session_id] = (manager, now)
+        manager = HouseholdManager(KitchenStore(kitchen_table()), caller.name)
+    _SESSIONS[session_id] = (manager, now)
     return manager
 
 
-def handle_text(payload, context, make_manager=_text_manager) -> dict:
-    caller = ticket.verify(_header(context, ticket.TICKET_HEADER))
-    session_id = getattr(context, "session_id", None)
-    # The ticket names the session it was issued for; refuse it anywhere else.
+def caller_for_session(token: str | None, session_id: str | None) -> ticket.Caller | None:
+    """A valid ticket that was issued for exactly this session (refused anywhere else)."""
+    caller = ticket.verify(token)
     if caller is None or not session_id or caller.conversation_id != session_id:
+        return None
+    return caller
+
+
+# --- Text chat: HTTP invocations (POST /invocations), relayed by the API Lambda -------------------
+
+def handle_text(payload, context, make_manager=session_manager) -> dict:
+    session_id = getattr(context, "session_id", None)
+    caller = caller_for_session(_header(context, ticket.TICKET_HEADER), session_id)
+    if caller is None:
         return {"error": "unauthorized"}
     if isinstance(payload, dict) and payload.get("warm") is True:
         return {"warm": True}  # page opened: the session (microVM) is now started; no model call
@@ -121,7 +138,7 @@ def handle_text(payload, context, make_manager=_text_manager) -> dict:
     if not isinstance(text, str) or not text.strip():
         return {"error": "text is required"}
     try:
-        reply = make_manager(session_id, caller).ask_sync(text.strip()[:MAX_TEXT_CHARS])
+        reply = make_manager(session_id, caller).ask_sync(text.strip()[:MAX_TEXT_CHARS], "typed")
     except Exception:
         logger.exception("text chat failed")
         return {"error": "The household manager is unavailable right now."}
@@ -169,14 +186,15 @@ class Activity:
 
 @app.websocket
 async def conversation(websocket, context):
-    caller = ticket.verify(websocket.headers.get(ticket.TICKET_HEADER))
+    session_id = websocket.headers.get(SESSION_HEADER)
+    caller = caller_for_session(websocket.headers.get(ticket.TICKET_HEADER), session_id)
     if caller is None:
         await websocket.close(code=4401)
         return
     await websocket.accept()
     logger.info(json.dumps({"event": "conversation_start", "caller": caller.sub, "conv": caller.conversation_id}))
 
-    agent = build_voice_agent(caller)
+    agent = build_voice_agent(caller, session_manager(session_id, caller))
     activity = Activity()
 
     async def receive():

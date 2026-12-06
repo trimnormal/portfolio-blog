@@ -36,9 +36,10 @@ async def main() -> None:
 
     headers = {}
     if args.url.startswith("ws://"):
-        token = session.sign({"sub": "local-test", "name": "Zach", "conv": f"local-{uuid.uuid4()}"},
-                             os.environ["SESSION_KEY"], 300)
+        conv = f"local-test-chat-{uuid.uuid4().hex}"
+        token = session.sign({"sub": "local-test", "name": "Zach", "conv": conv}, os.environ["SESSION_KEY"], 300)
         headers[TICKET_HEADER] = token
+        headers["X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"] = conv  # AgentCore sets this when deployed
 
     audio_out = bytearray()
     rate = 24000
