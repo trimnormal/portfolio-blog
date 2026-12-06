@@ -56,7 +56,7 @@ One CloudFront distribution serves everything, on the **flat-rate Free plan**:
 
 - `/*` → private S3 bucket (OAC). The `viewer-request` function handles the www→apex 301 and directory index rewrites. The `viewer-response` function sets security headers (HSTS, strict CSP).
 - `/app/*` → the same bucket. The `app-gate` CloudFront Function requires a valid session cookie, otherwise it 302s to `/api/auth/login`.
-- `/api/*` → API Gateway HTTP API → `api/src/familyapi` Lambda → DynamoDB single table (`pk=HOUSEHOLD#family`, `sk=KITCHEN#<uuid>`).
+- `/api/*` → API Gateway HTTP API → `api/src/familyapi` Lambda → DynamoDB single table (`pk=HOUSEHOLD#family`, `sk=KITCHEN#<uuid>` for kitchen items, `SHOP#<uuid>` for shopping list entries).
 - `/app/assistant/` has two modes over one shared transcript and **one AgentCore session per page**, `<sub>-chat-<chatId>`. AgentCore routes a session ID to the same microVM, so typing and voice share one `HouseholdManager` (`session_manager` in `main.py`). Its history is shared, and requests are tagged `[typed]` or `[spoken]`. A lock serializes the two modes.
   - **Typed messages** go to `POST /api/assistant/message`. The Lambda relays them with SigV4 to the runtime's HTTP entrypoint (`handle_text`), and the reply comes back as text.
   - The page sends `{"warm": true}` on load, when it becomes visible again, and every 4 minutes for up to 20 minutes after the last activity. The session is therefore warm before the first message, and **Start voice chat connects in about 0.6 s instead of about 5 s**.

@@ -201,6 +201,18 @@ table.stack th { text-align: left; white-space: nowrap; background: var(--code-b
 .transcript .line.user strong { color: var(--muted); }
 .transcript .line.pending span { color: var(--muted); font-style: italic; }
 .text-form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.6rem; }
+/* Shopping list: whole-row tap targets for a phone in the store. */
+ul.shopping, ul.suggestions { list-style: none; padding: 0; margin: 0 0 1rem; }
+ul.shopping li { display: flex; gap: 0.4rem; margin: 0 0 0.4rem; }
+.shop-item { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; min-height: 3rem; padding: 0.4rem 0.6rem; text-align: left; font-size: 1.15rem; }
+.shop-item .box { font-family: "Courier New", Courier, monospace; }
+.shop-item .shop-name { font-weight: bold; }
+.shop-item .shop-notes { flex-basis: 100%; padding-left: 2.2rem; }
+.shop-remove { min-width: 3rem; min-height: 3rem; font-size: 1.15rem; }
+ul.done .shop-item { color: var(--muted); }
+ul.done .shop-name { text-decoration: line-through; font-weight: normal; }
+ul.suggestions li { padding: 0.3rem 0; border-bottom: 1px dotted var(--rule); }
+ul.suggestions button { min-height: 2.5rem; margin-left: 0.3rem; }
 .text-form input { flex: 1 1 16rem; font: inherit; padding: 0.25rem 0.35rem; border: 2px inset var(--rule); background: var(--bg); color: var(--fg); }
 
 .voice-panel { margin-top: 1.25rem; }

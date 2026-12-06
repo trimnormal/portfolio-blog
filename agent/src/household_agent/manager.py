@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from familyapi.kitchen import LOCATIONS, KitchenStore
+from familyapi.shopping import ShoppingStore
 from familyapi.web import HttpError
 from strands import Agent, tool
 
@@ -38,7 +39,19 @@ Match items by name loosely ("milk" matches "whole milk"). For "we used / finish
 quantity (to 0 if finished) rather than deleting. Only delete when asked to remove an item, and
 kitchen_remove needs confirmed=true: the first call returns a summary; relay it as a question and
 only confirm after the family member agrees in a later request. If a tool returns an error,
-explain it briefly.
+explain it briefly. Items can have a keep-stocked level (keep_at_least, e.g. milk 2 L, eggs 12);
+set it when someone says "we always want X" or "keep at least X".
+
+Shopping list: when someone says we're out of something, or finished or used up the last of it,
+use kitchen_out_of (sets it to 0 and puts it on the list); if it isn't in the inventory, just
+shopping_add it. For "what do we need?", "I'm going to the store" or similar, call
+what_do_we_need and give one answer covering what's out, low, expired or expiring soon, and
+what's already on the list; say which of the out/low items aren't on the list yet and offer to
+add them. For [spoken] answers, summarize (how many things, roughly what kind, the most
+important few) and mention the full list is on the shopping page in the family apps. For
+[typed] answers, give a plain dash list and mention the shopping page (/app/shopping/).
+When someone says they bought something on the list, check it off with restock so the kitchen
+quantity goes up.
 
 Photos: a family member may share a photo (groceries, a shelf, the fridge) and ask you to add or
 remove what's in it. If a request mentions a photo but none is attached, use view_latest_photo.
@@ -69,7 +82,13 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
 
     @tool
     def kitchen_add(
-        name: str, quantity: float = 1, unit: str = "", location: str = "pantry", expires: str = "", notes: str = ""
+        name: str,
+        quantity: float = 1,
+        unit: str = "",
+        location: str = "pantry",
+        expires: str = "",
+        notes: str = "",
+        keep_at_least: float | None = None,
     ) -> str:
         """Add a new item to the kitchen inventory.
 
@@ -80,6 +99,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
             location: One of pantry, fridge, freezer, spices, other.
             expires: Optional expiry date as YYYY-MM-DD.
             notes: Optional short note.
+            keep_at_least: Optional keep-stocked level in the same unit; below it the item counts as low.
         """
         return run(
             store.create,
@@ -90,6 +110,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
                 "location": location,
                 "expires": expires,
                 "notes": notes,
+                "keepAtLeast": "" if keep_at_least is None else keep_at_least,
             },
             actor,
         )
@@ -103,6 +124,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
         location: str | None = None,
         expires: str | None = None,
         notes: str | None = None,
+        keep_at_least: float | None = None,
     ) -> str:
         """Change some fields of an existing item; fields left out stay the same.
 
@@ -114,6 +136,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
             location: New location (pantry, fridge, freezer, spices, other).
             expires: New expiry date YYYY-MM-DD, or "" to clear it.
             notes: New notes.
+            keep_at_least: New keep-stocked level (0 stops tracking it).
         """
         changes = {
             k: v
@@ -124,6 +147,7 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
                 "location": location,
                 "expires": expires,
                 "notes": notes,
+                "keepAtLeast": keep_at_least,
             }.items()
             if v is not None
         }
@@ -151,6 +175,87 @@ def kitchen_tools(store: KitchenStore, actor: str) -> list:
     return [kitchen_list, kitchen_add, kitchen_update, kitchen_remove]
 
 
+def shopping_tools(store: ShoppingStore, actor: str) -> list:
+    """Shopping list tools bound to one store and one family member (recorded as addedBy/updatedBy)."""
+
+    def run(fn, *args) -> str:
+        try:
+            return _json(fn(*args))
+        except HttpError as err:
+            return _json({"error": err.message})
+
+    @tool
+    def shopping_list() -> str:
+        """List the shopping list: id, name, quantity, unit, notes, checked, addedBy. Unchecked entries come first."""
+        return run(store.list)
+
+    @tool
+    def shopping_add(
+        name: str, quantity: float | None = None, unit: str = "", notes: str = "", item_id: str = ""
+    ) -> str:
+        """Put something on the shopping list. If it's already on the list (unchecked), returns that entry with alreadyOnList.
+
+        Args:
+            name: What to buy, e.g. "milk".
+            quantity: Optional amount to buy.
+            unit: Optional unit, e.g. "L", "dozen".
+            notes: Optional short note, e.g. "the oat one".
+            item_id: Optional id of the matching kitchen item (from kitchen_list), so checking it off restocks that item.
+        """
+        data = {"name": name, "unit": unit, "notes": notes, "itemId": item_id}
+        if quantity is not None:
+            data["quantity"] = quantity
+        return run(store.add, data, actor)
+
+    @tool
+    def shopping_check_off(entry_id: str, restock: bool = True, quantity: float | None = None) -> str:
+        """Check an entry off the shopping list (it was bought).
+
+        Args:
+            entry_id: The entry's id from shopping_list.
+            restock: Also raise the matching kitchen item's quantity (by the entry's quantity, or up to its keep level, or by 1).
+            quantity: Optional amount actually bought, if different from the entry ("bought 2 L milk").
+        """
+        changes: dict[str, Any] = {"checked": True, "restock": restock}
+        if quantity is not None:
+            changes["quantity"] = quantity
+        return run(store.update, entry_id, changes, actor)
+
+    @tool
+    def shopping_remove(entry_id: str) -> str:
+        """Take an entry off the shopping list without buying it (e.g. "never mind the bread").
+
+        Args:
+            entry_id: The entry's id from shopping_list.
+        """
+
+        def remove() -> dict[str, Any]:
+            entry = store.get(entry_id)
+            if entry is None:
+                return {"error": "No entry with that id"}
+            store.delete(entry_id)
+            return {"removed": entry["name"]}
+
+        return run(remove)
+
+    @tool
+    def kitchen_out_of(item_id: str) -> str:
+        """We're out of a kitchen item: set its quantity to 0 and add it to the shopping list (once).
+
+        Args:
+            item_id: The item's id from kitchen_list.
+        """
+        return run(store.out_of, item_id, actor)
+
+    @tool
+    def what_do_we_need() -> str:
+        """Everything for "what do we need?": kitchen items that are out, low (below keep level), expired or expiring
+        within 3 days (each with onList), plus the unchecked shopping list (onList)."""
+        return run(store.needs)
+
+    return [shopping_list, shopping_add, shopping_check_off, shopping_remove, kitchen_out_of, what_do_we_need]
+
+
 class HouseholdManager:
     """One per AgentCore session, shared by that page's typed and spoken requests."""
 
@@ -171,7 +276,11 @@ class HouseholdManager:
             )
         self.agent = Agent(
             model=model,
-            tools=[*kitchen_tools(store, caller_name), self._view_latest_photo_tool()],
+            tools=[
+                *kitchen_tools(store, caller_name),
+                *shopping_tools(ShoppingStore(store.table), caller_name),
+                self._view_latest_photo_tool(),
+            ],
             system_prompt=SYSTEM_PROMPT.format(
                 name=caller_name, today=dt.date.today().isoformat(), locations=", ".join(LOCATIONS)
             ),

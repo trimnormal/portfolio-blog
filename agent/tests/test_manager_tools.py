@@ -5,8 +5,9 @@ from typing import ClassVar
 
 import pytest
 from familyapi.kitchen import KitchenStore
+from familyapi.shopping import ShoppingStore
 
-from household_agent.manager import kitchen_tools
+from household_agent.manager import kitchen_tools, shopping_tools
 
 
 class ConditionFailed(Exception):
@@ -39,7 +40,8 @@ class FakeTable:
 @pytest.fixture
 def tools():
     table = FakeTable()
-    return {t.tool_name: t for t in kitchen_tools(KitchenStore(table), "Zach")}, table
+    tool_list = [*kitchen_tools(KitchenStore(table), "Zach"), *shopping_tools(ShoppingStore(table), "Zach")]
+    return {t.tool_name: t for t in tool_list}, table
 
 
 def call(tool, **kwargs):
@@ -71,3 +73,39 @@ def test_remove_requires_confirmation(tools):
     assert call(t["kitchen_remove"], item_id=eggs["id"], confirmed=True) == {"deleted": "eggs"}
     assert table.items == {}
     assert "error" in call(t["kitchen_remove"], item_id=eggs["id"], confirmed=True)
+
+
+def test_keep_level_out_of_and_needs(tools):
+    t, _ = tools
+    milk = call(t["kitchen_add"], name="milk", quantity=1, unit="L", location="fridge", keep_at_least=2)
+    assert milk["keepAtLeast"] == 2
+    eggs = call(t["kitchen_add"], name="eggs", quantity=6)
+    assert eggs["keepAtLeast"] == ""
+    assert call(t["kitchen_update"], item_id=eggs["id"], keep_at_least=12)["keepAtLeast"] == 12
+
+    out = call(t["kitchen_out_of"], item_id=milk["id"])
+    assert out["item"]["quantity"] == 0 and out["shoppingEntry"]["itemId"] == milk["id"]
+    call(t["shopping_add"], name="bread", notes="sourdough")
+
+    needs = call(t["what_do_we_need"])
+    assert [i["name"] for i in needs["out"]] == ["milk"]
+    assert [(i["name"], i["onList"]) for i in needs["low"]] == [("eggs", False)]
+    assert [e["name"] for e in needs["onList"]] == ["milk", "bread"]
+
+
+def test_check_off_with_bought_quantity_restocks(tools):
+    t, _ = tools
+    milk = call(t["kitchen_add"], name="milk", quantity=0, unit="L")
+    entry = call(t["shopping_add"], name="milk", item_id=milk["id"])
+    done = call(t["shopping_check_off"], entry_id=entry["id"], quantity=2)
+    assert done["checked"] and done["restocked"]["quantity"] == 2
+    assert [e["checked"] for e in call(t["shopping_list"])] == [True]
+
+
+def test_shopping_remove_and_errors(tools):
+    t, table = tools
+    bread = call(t["shopping_add"], name="bread")
+    assert call(t["shopping_remove"], entry_id=bread["id"]) == {"removed": "bread"}
+    assert table.items == {}
+    assert call(t["shopping_remove"], entry_id=bread["id"]) == {"error": "No entry with that id"}
+    assert call(t["shopping_check_off"], entry_id="nope")["error"] == "Invalid item id"
