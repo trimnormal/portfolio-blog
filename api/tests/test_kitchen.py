@@ -141,4 +141,5 @@ def test_validate_defaults():
         "location": "pantry",
         "expires": "",
         "notes": "",
+        "keepAtLeast": "",
     }

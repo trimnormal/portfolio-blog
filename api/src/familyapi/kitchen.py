@@ -39,6 +39,19 @@ def _text(data: dict[str, Any], key: str, max_len: int, required: bool = False) 
     return value
 
 
+def number(raw: Any, key: str) -> Decimal:
+    """A quantity-like value: a finite number from 0 to 100000 (bools and NaN refused)."""
+    if isinstance(raw, bool):
+        raise HttpError(400, f"{key} must be a number")
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation as exc:
+        raise HttpError(400, f"{key} must be a number") from exc
+    if not value.is_finite() or value < 0 or value > 100000:
+        raise HttpError(400, f"{key} must be between 0 and 100000")
+    return value
+
+
 def validate(data: Any) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise HttpError(400, "Expected a JSON object")
@@ -50,15 +63,10 @@ def validate(data: Any) -> dict[str, Any]:
     if location not in LOCATIONS:
         raise HttpError(400, f"location must be one of: {', '.join(LOCATIONS)}")
 
-    raw_qty = data.get("quantity", 1)
-    if isinstance(raw_qty, bool):
-        raise HttpError(400, "quantity must be a number")
-    try:
-        quantity = Decimal(str(raw_qty))
-    except InvalidOperation as exc:
-        raise HttpError(400, "quantity must be a number") from exc
-    if not quantity.is_finite() or quantity < 0 or quantity > 100000:
-        raise HttpError(400, "quantity must be between 0 and 100000")
+    quantity = number(data.get("quantity", 1), "quantity")
+    # Keep-stocked level: below this the item shows up in "what do we need". "" = not tracked.
+    keep = data.get("keepAtLeast", "")
+    keep_at_least = "" if keep in ("", None) else number(keep, "keepAtLeast")
 
     expires = _text(data, "expires", 10)
     if expires:
@@ -67,16 +75,24 @@ def validate(data: Any) -> dict[str, Any]:
         except ValueError as exc:
             raise HttpError(400, "expires must be a date (YYYY-MM-DD)") from exc
 
-    return {"name": name, "quantity": quantity, "unit": unit, "location": location, "expires": expires, "notes": notes}
+    return {
+        "name": name,
+        "quantity": quantity,
+        "unit": unit,
+        "location": location,
+        "expires": expires,
+        "notes": notes,
+        "keepAtLeast": keep_at_least,
+    }
+
+
+FIELDS = ("name", "quantity", "unit", "location", "expires", "notes", "keepAtLeast")
 
 
 def _public(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": item["sk"][len(SK_PREFIX) :],
-        **{
-            k: item.get(k, "")
-            for k in ("name", "quantity", "unit", "location", "expires", "notes", "updatedAt", "updatedBy")
-        },
+        **{k: item.get(k, "") for k in (*FIELDS, "updatedAt", "updatedBy")},
     }
 
 
@@ -158,7 +174,7 @@ class KitchenStore:
         current = self.get(item_id)
         if current is None:
             raise HttpError(409, "That item no longer exists")
-        merged = {k: current[k] for k in ("name", "quantity", "unit", "location", "expires", "notes")}
+        merged = {k: current[k] for k in FIELDS}
         merged.update({k: v for k, v in changes.items() if k in merged})
         return self.update(item_id, merged, actor)
 

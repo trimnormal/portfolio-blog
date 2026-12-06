@@ -1,0 +1,40 @@
+---
+import App from '../../../layouts/App.astro';
+---
+<App title="Shopping list">
+  <h1>Shopping list</h1>
+
+  <ul id="list" class="shopping" aria-live="polite"><li class="meta">Loading&hellip;</li></ul>
+
+  <p class="settings">
+    <label><input type="checkbox" id="restock" checked /> Restock the kitchen when I check something off</label>
+    <span id="status" class="meta" role="status"></span>
+  </p>
+
+  <form id="add-form" class="item-form" autocomplete="off">
+    <fieldset>
+      <legend>Add to the list</legend>
+      <p>
+        <label>Item<br /><input name="name" required maxlength="100" /></label>
+        <label>Qty<br /><input name="quantity" type="number" min="0" max="100000" step="any" class="short" /></label>
+        <label>Unit<br /><input name="unit" maxlength="20" class="short" /></label>
+        <label>Notes<br /><input name="notes" maxlength="500" /></label>
+        <button type="submit">Add</button>
+      </p>
+    </fieldset>
+  </form>
+
+  <section id="suggestions" hidden>
+    <h2>Might need</h2>
+    <p class="meta">From the kitchen inventory: out, below the keep-stocked level, or expiring.</p>
+    <ul id="suggestion-list" class="suggestions"></ul>
+  </section>
+
+  <section id="done-section" hidden>
+    <h2 id="done-heading">Checked off</h2>
+    <ul id="done-list" class="shopping done"></ul>
+    <p><button type="button" id="clear-btn">Clear checked items</button></p>
+  </section>
+
+  <script is:inline type="module" src="/js/app/shopping.js"></script>
+</App>

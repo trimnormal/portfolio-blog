@@ -41,16 +41,16 @@ function button(label, title, onClick) {
 }
 
 function itemPayload(item, overrides = {}) {
-  const { name, quantity, unit, location, expires, notes } = item;
-  return { name, quantity, unit, location, expires, notes, ...overrides };
+  const { name, quantity, unit, location, expires, notes, keepAtLeast } = item;
+  return { name, quantity, unit, location, expires, notes, keepAtLeast, ...overrides };
 }
 
 async function run(action, message) {
   formStatus.textContent = message || '';
   try {
-    await action();
+    const done = await action();
     await load();
-    formStatus.textContent = '';
+    formStatus.textContent = typeof done === 'string' ? done : '';
   } catch (err) {
     formStatus.textContent = 'Error: ' + err.message;
   }
@@ -61,7 +61,10 @@ function row(item) {
   const days = daysUntil(item.expires);
   const name = cell(item.name);
   name.title = `Updated ${item.updatedAt || '?'} by ${item.updatedBy || '?'}`;
-  tr.append(name, cell(`${item.quantity}${item.unit ? ' ' + item.unit : ''}`, 'num', 'Qty'));
+  const keep = item.keepAtLeast === '' || item.keepAtLeast === undefined ? null : Number(item.keepAtLeast);
+  const low = keep !== null && Number(item.quantity) < keep;
+  const qtyText = `${item.quantity}${item.unit ? ' ' + item.unit : ''}` + (keep !== null ? ` (keep ${keep})` : '');
+  tr.append(name, cell(qtyText, low || Number(item.quantity) === 0 ? 'num soon' : 'num', 'Qty'));
 
   let expiresText = item.expires || '';
   let expiresClass = '';
@@ -76,6 +79,12 @@ function row(item) {
       itemPayload(item, { quantity: Math.max(0, Number(item.quantity) - 1) })))),
     button('+', 'Add one', () => run(() => api('PUT', `/api/kitchen/items/${item.id}`,
       itemPayload(item, { quantity: Number(item.quantity) + 1 })))),
+    button('list', 'Add to shopping list', () => run(async () => {
+      const body = { name: item.name, unit: item.unit, itemId: item.id };
+      if (keep !== null && keep > Number(item.quantity)) body.quantity = keep - Number(item.quantity);
+      const entry = await api('POST', '/api/shopping/items', body);
+      return entry.alreadyOnList ? `${item.name} is already on the shopping list.` : `Added ${item.name} to the shopping list.`;
+    })),
     button('edit', 'Edit', () => startEdit(item)),
     button('×', 'Delete', () => {
       if (confirm(`Delete "${item.name}"?`)) run(() => api('DELETE', `/api/kitchen/items/${item.id}`));
@@ -116,7 +125,7 @@ async function load() {
 }
 
 function startEdit(item) {
-  for (const key of ['id', 'name', 'quantity', 'unit', 'location', 'expires', 'notes']) {
+  for (const key of ['id', 'name', 'quantity', 'unit', 'location', 'expires', 'notes', 'keepAtLeast']) {
     form.elements[key].value = item[key] ?? '';
   }
   legend.textContent = `Edit "${item.name}"`;
@@ -144,6 +153,7 @@ form.addEventListener('submit', (e) => {
     location: f.location.value,
     expires: f.expires.value,
     notes: f.notes.value,
+    keepAtLeast: f.keepAtLeast.value === '' ? '' : Number(f.keepAtLeast.value),
   };
   const id = f.id.value;
   run(async () => {

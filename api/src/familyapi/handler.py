@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-from . import assistant, auth, kitchen, session
+from . import assistant, auth, kitchen, session, shopping
 from .config import Config, load
 from .web import HttpError, Request, Response, json_response
 
@@ -46,6 +46,7 @@ def _with_table(fn: Callable[[kitchen.Table, Request], Response]) -> Handler:
 
 
 ITEM = r"/api/kitchen/items/[^/]+"
+ENTRY = r"/api/shopping/items/[^/]+"
 ROUTES = [
     Route("GET", re.compile(r"/api/auth/login"), auth.login, auth=False),
     Route("GET", re.compile(r"/api/auth/callback"), auth.callback, auth=False),
@@ -59,6 +60,12 @@ ROUTES = [
     Route("POST", re.compile(r"/api/kitchen/items"), _with_table(kitchen.create_item)),
     Route("PUT", re.compile(ITEM), _with_table(kitchen.update_item)),
     Route("DELETE", re.compile(ITEM), _with_table(kitchen.delete_item)),
+    Route("GET", re.compile(r"/api/shopping/items"), _with_table(shopping.list_entries)),
+    Route("POST", re.compile(r"/api/shopping/items"), _with_table(shopping.add_entry)),
+    Route("POST", re.compile(r"/api/shopping/clear-checked"), _with_table(shopping.clear_checked)),
+    Route("GET", re.compile(r"/api/shopping/needs"), _with_table(shopping.needs)),
+    Route("PUT", re.compile(ENTRY), _with_table(shopping.update_entry)),
+    Route("DELETE", re.compile(ENTRY), _with_table(shopping.delete_entry)),
 ]
 
 
