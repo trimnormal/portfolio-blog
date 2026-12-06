@@ -130,6 +130,9 @@ footer { margin-top: 2rem; font-size: 0.8rem; color: var(--muted); }
 /* ---- Family apps (/app) ---- */
 .app-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; font-family: "Courier New", Courier, monospace; font-size: 0.95rem; }
 form.inline { display: inline; }
+.passkey-yes { color: #070; font-weight: bold; }
+.passkey-no { color: #c00; font-weight: bold; }
+@media (prefers-color-scheme: dark) { .passkey-yes { color: #6fdc6f; } .passkey-no { color: #ff6b6b; } }
 button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--link); text-decoration: underline; cursor: pointer; }
 
 fieldset { border: 2px groove var(--rule); min-width: 0; } /* browsers default to min-content */

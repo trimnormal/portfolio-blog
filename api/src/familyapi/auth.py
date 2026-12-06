@@ -26,6 +26,10 @@ SCOPES = "openid email profile"
 DEFAULT_RETURN = "/app/"
 _SAFE_RETURN = re.compile(r"^/app/[A-Za-z0-9/_\-]*$")
 
+# amr values for a passkey sign-in: platform authenticator (Face ID, Touch ID, Windows Hello)
+# or roaming authenticator (security key).
+PASSKEY_AMR = {"swk", "hwk"}
+
 # (config, code, verifier) -> token endpoint JSON. Swappable in tests.
 TokenExchange = Callable[[Config, str, str], dict[str, Any]]
 
@@ -156,11 +160,27 @@ def callback(cfg: Config, req: Request, exchange: TokenExchange = exchange_code)
         return resp
 
     user = {"sub": claims["sub"], "email": claims.get("email", ""), "name": claims.get("name", "")}
+    passkey = signed_in_with_passkey(claims)
+    if passkey is not None:
+        user["passkey"] = passkey
     cookie = session.sign(user, cfg.session_key, session.SESSION_TTL_SECONDS)
     return redirect(
         safe_return_to(tx.get("return_to")),
         cookies=[clear_tx, session.set_cookie(session.SESSION_COOKIE, cookie, session.SESSION_TTL_SECONDS)],
     )
+
+
+def signed_in_with_passkey(claims: dict[str, Any]) -> bool | None:
+    """Whether this sign-in used a passkey, from the ID token's amr claim (None if it has none).
+
+    Cognito adds amr to tokens as its authentication-levels feature rolls out; until then this
+    is None and the app bar just offers "add a passkey". A passkey sign-in usually means this
+    device has one, except when the passkey came from a phone via the browser's QR code.
+    """
+    amr = claims.get("amr")
+    if not isinstance(amr, list):
+        return None
+    return bool(PASSKEY_AMR.intersection(amr))
 
 
 def logout(cfg: Config, req: Request) -> Response:
@@ -175,4 +195,7 @@ def logout(cfg: Config, req: Request) -> Response:
 
 def me(cfg: Config, req: Request) -> Response:
     assert req.user is not None
-    return json_response({k: req.user.get(k, "") for k in ("sub", "email", "name")})
+    # passkey: true/false for how this session signed in, null if unknown (older sessions).
+    return json_response(
+        {**{k: req.user.get(k, "") for k in ("sub", "email", "name")}, "passkey": req.user.get("passkey")}
+    )
