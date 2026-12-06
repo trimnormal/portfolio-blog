@@ -1,0 +1,6 @@
+// Shared build settings. Your team ID and bundle prefix go in ../Local.xcconfig (gitignored);
+// copy Local.xcconfig.example. Without it the app still builds for the simulator.
+BUNDLE_ID_PREFIX = com.example
+DEVELOPMENT_TEAM =
+
+#include? "../Local.xcconfig"

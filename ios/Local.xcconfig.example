@@ -1,0 +1,5 @@
+// Copy to Local.xcconfig (gitignored) and fill in. Never commit the real one.
+// Team ID: Xcode > Settings > Accounts > your Apple ID > Personal Team.
+DEVELOPMENT_TEAM = ABCDE12345
+// Must be unique to you with free provisioning, e.g. your reversed domain.
+BUNDLE_ID_PREFIX = com.yourname

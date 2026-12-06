@@ -1,0 +1,31 @@
+---
+import { render } from 'astro:content';
+import Docs from '../../../layouts/Docs.astro';
+import { adrNumber, getAdrs, getSections, isAdr, type Doc } from '../../../lib/docs';
+
+export async function getStaticPaths() {
+  const docs = [...(await getSections()), ...(await getAdrs())];
+  return docs.map((doc) => ({ params: { slug: doc.id }, props: { doc } }));
+}
+
+interface Props {
+  doc: Doc;
+}
+const { doc } = Astro.props;
+const { Content } = await render(doc);
+const { title, summary, status, date, supersededBy } = doc.data;
+const adr = isAdr(doc);
+const heading = adr ? `ADR ${adrNumber(doc)}: ${title}` : title;
+---
+<Docs title={heading} source={`docs/${doc.id}.md`}>
+  <h1>{heading}</h1>
+  <p class="meta">
+    {adr && <>Status: <strong class={`adr-status adr-${status?.toLowerCase()}`}>{status}</strong>
+      {supersededBy && <> by <a href={`/app/docs/${supersededBy}/`}>{supersededBy.replace('adr/', 'ADR ')}</a></>}
+      {date && <> &middot; {date.toISOString().slice(0, 10)}</>} &middot; </>}
+    {summary}
+  </p>
+  <hr />
+  <Content />
+  {adr && <p class="meta"><a href="/app/docs/adr/">&laquo; all decisions</a></p>}
+</Docs>

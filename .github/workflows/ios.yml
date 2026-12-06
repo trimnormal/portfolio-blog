@@ -1,0 +1,31 @@
+name: ios
+
+# The iOS app (ios/): FamilyKit tests on macOS, then an unsigned simulator build of the app.
+# No secrets. Not a required check, so PRs that don't touch ios/ never wait on macOS runners.
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: FamilyKit tests
+        working-directory: ios/FamilyKit
+        run: swift test
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: brew install xcodegen && xcodegen
+      - name: Build the app (simulator, unsigned)
+        working-directory: ios
+        run: >
+          xcodebuild build -project FamilyApps.xcodeproj -scheme FamilyApps
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
